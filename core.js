@@ -50,6 +50,10 @@
         closeEditBtn: document.getElementById("closeEditBtn"),
 
         settingsForm: document.getElementById("settingsForm"),
+        autoFillThrough: document.getElementById("autoFillThrough"),
+        autoFillDatesDisclosure: document.getElementById("autoFillDatesDisclosure"),
+        autoFillDates: document.getElementById("autoFillDates"),
+        autoFillPreview: document.getElementById("autoFillPreview"),
         autoFillCycleBtn: document.getElementById("autoFillCycleBtn"),
         s_hourly: document.getElementById("s_hourly"),
         s_otThreshold: document.getElementById("s_otThreshold"),
@@ -383,6 +387,12 @@
         registerHoliday(set, addDays(easter, 1));
         PUBLIC_HOLIDAY_CACHE.set(year, set);
         return set;
+    }
+
+    // One-off South African public holiday: https://www.gov.za/news/media-statements/president-cyril-ramaphosa-declares-election-day
+    // This notice is separate from automatic pay classification. Edit the day to record holiday pay.
+    function specialHolidayNotice(value) {
+        return ymd(value) === "2026-11-04" ? "Local government election public holiday" : "";
     }
 
     function isAutoHoliday(value) {
@@ -893,6 +903,7 @@
             holidayNotWorkedPaid,
             saved: dayRows.length > 0,
             sunday: isSunday(dateStr),
+            specialHolidayNotice: specialHolidayNotice(dateStr),
             holiday: isAutoHoliday(dateStr) || dayRows.some(row => row.isHoliday)
         };
     }
@@ -1148,43 +1159,76 @@
         render();
     }
 
-    function autoFillCycle() {
+    function getAutoFillPlan() {
         const range = getCurrentCycleRange();
-        const generated = [];
-        const existingDates = new Set(entries.map(row => ymd(row.dateISO)));
-
-        for (const day of datesBetween(range.start, range.end)) {
-            if (isAutoHoliday(day)) continue;
-            const template = settings.weekTemplate[day.getDay()] || { start: "", end: "" };
-            if (!template.start && !template.end) continue;
-            if (existingDates.has(ymd(day))) continue;
-            const publicHoliday = isAutoHoliday(day);
-            generated.push(entryFromValues({
-                date: ymd(day),
-                start: publicHoliday ? "" : (template.start || ""),
-                end: publicHoliday ? "" : (template.end || ""),
-                breakMin: settings.defaultBreak,
-                isHoliday: publicHoliday,
-                holidayWorked: false,
-                paidOff: false,
-                applyOvertime: true,
-                overrides: { useGlobal: true }
-            }));
+        const today = startOfToday();
+        const until = parseInputDate(el.autoFillThrough.value);
+        const days = [];
+        const incomplete = new Set();
+        const existingDates = new Set(allEntries().map(row => ymd(row.dateISO)));
+        const label = formatRange(range.start, range.end);
+        if (!until || !isInRange(until, range) || until > today) {
+            return { days, message: `Choose a date in the current cycle (${label}), no later than today.` };
         }
 
-        if (!generated.length) {
-            window.alert("This cycle is already filled. Your saved days were left unchanged.");
-            return;
+        for (const day of datesBetween(range.start, until)) {
+            const date = ymd(day);
+            if (existingDates.has(date) || isAutoHoliday(day) || specialHolidayNotice(day)) continue;
+            const template = settings.weekTemplate[day.getDay()];
+            if (!template?.start && !template?.end) continue;
+            if (parseTime(template.start) === null || parseTime(template.end) === null || template.start === template.end) {
+                incomplete.add(formatDate(day, { weekday: "long" }));
+                continue;
+            }
+            days.push({ date, start: template.start, end: template.end });
         }
 
-        const ok = window.confirm(
-            `Add ${generated.length} missing scheduled day${generated.length === 1 ? "" : "s"}? Existing and custom days will be kept.`
-        );
+        const cutoff = formatDate(until, { month: "short", day: "numeric", year: "numeric" });
+        const planned = days.length
+            ? `${days.length} workday${days.length === 1 ? "" : "s"} to add through ${cutoff}.`
+            : `No workdays to add through ${cutoff}.`;
+        const skipped = incomplete.size
+            ? ` Skipped ${[...incomplete].join(", ")}: save a start and a different end time, then try again.`
+            : "";
+        return { days, message: `Current cycle: ${label}. ${planned}${skipped}` };
+    }
+
+    function updateAutoFillPreview() {
+        const plan = getAutoFillPlan();
+        el.autoFillPreview.textContent = plan.message;
+        el.autoFillDatesDisclosure.hidden = !plan.days.length;
+        el.autoFillDates.textContent = plan.days.map(({ date }) =>
+            formatDate(date, { day: "numeric", month: "short" })).join(", ");
+        return plan;
+    }
+
+    function resetAutoFillDate() {
+        const range = getCurrentCycleRange();
+        el.autoFillThrough.min = ymd(range.start);
+        el.autoFillThrough.max = ymd(startOfToday());
+        el.autoFillThrough.value = el.autoFillThrough.max;
+        updateAutoFillPreview();
+    }
+
+    function autoFillCycle() {
+        const { days, message } = updateAutoFillPreview();
+        if (!days.length) return;
+
+        const ok = window.confirm(`${message} Existing days will be kept. Add these entries as worked?`);
         if (!ok) return;
 
+        const generated = days.map(({ date, start, end }) => entryFromValues({
+            date, start, end,
+            breakMin: settings.defaultBreak,
+            isHoliday: false,
+            holidayWorked: false,
+            paidOff: false,
+            applyOvertime: true,
+            overrides: { useGlobal: true }
+        }));
         if (!persistEntryState([...entries, ...generated])) return;
-        selectedDate = ymd(range.start);
         render();
+        updateAutoFillPreview();
     }
 
     function setEditOverrides(row) {
@@ -1480,19 +1524,20 @@
             const btn = make("button", "calendar-cell");
             btn.type = "button";
             btn.dataset.date = dateStr;
-            btn.setAttribute("aria-label", `Open ${formatDate(dateStr, { weekday: "long", month: "long", day: "numeric" })}`);
+            const dayLabel = formatDate(dateStr, { weekday: "long", month: "long", day: "numeric" });
+            btn.setAttribute("aria-label", summary.specialHolidayNotice ? `Open ${dayLabel}. ${summary.specialHolidayNotice}.` : `Open ${dayLabel}`);
             if (summary.worked) btn.classList.add("is-worked");
             else if (summary.paidOff) btn.classList.add("is-paid-off");
             else btn.classList.add("is-off");
             if (summary.sunday) btn.classList.add("is-sunday");
-            if (summary.holiday) btn.classList.add("is-holiday");
+            if (summary.holiday || summary.specialHolidayNotice) btn.classList.add("is-holiday");
             if (dateStr === today) btn.classList.add("is-today");
             if (dateStr === selected) btn.classList.add("is-selected");
 
             btn.appendChild(make("span", "day-num", String(date.getDate())));
             let bottomText = "";
             if (summary.amount > 0) bottomText = cellMoney(summary.amount);
-            else if (summary.holiday) bottomText = "Holiday";
+            else if (summary.holiday || summary.specialHolidayNotice) bottomText = "Holiday";
             else if (summary.sunday) bottomText = "Sunday";
             btn.appendChild(make("span", "day-pay", bottomText));
             btn.addEventListener("click", () => onSelect(dateStr, summary));
@@ -1571,6 +1616,11 @@
         top.appendChild(titleWrap);
         top.appendChild(make("div", "selected-total", money(summary.amount)));
         el.selectedDayPanel.appendChild(top);
+
+        if (summary.specialHolidayNotice) {
+            el.selectedDayPanel.appendChild(make("p", "helper",
+                `${summary.specialHolidayNotice}. Edit this day if holiday pay applies. Saved pay is not changed automatically.`));
+        }
 
         const details = make("div", "detail-grid");
         if (summary.rows.length) {
@@ -1848,6 +1898,7 @@
 
     el.openSettingsBtn.addEventListener("click", () => {
         syncSettingsToForm();
+        resetAutoFillDate();
         openSheet(el.settingsSheet);
     });
     el.closeSettingsBtn.addEventListener("click", () => closeSheet(el.settingsSheet));
@@ -1858,6 +1909,7 @@
         closeSheet(el.settingsSheet);
         render();
     });
+    el.autoFillThrough.addEventListener("input", updateAutoFillPreview);
     el.autoFillCycleBtn.addEventListener("click", autoFillCycle);
 
     el.ed_useGlobal.addEventListener("change", () => {
@@ -1933,5 +1985,6 @@
         syncSpecialDayControls("quick");
         setViewedMonth(startOfToday());
         render();
+        resetAutoFillDate();
     })();
 })();

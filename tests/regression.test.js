@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, "..");
 const read = name => fs.readFileSync(path.join(root, name), "utf8");
 const scripts = ["holiday-pay.js", "day-choices.js", "core.js", "direct-date-edit.js", "app.js"];
 const errors = [];
-function boot(seed = {}, coreSource) {
+function boot(seed = {}, coreSource, today = [2026, 9, 5, 12]) {
     const dom = new JSDOM(read("index.html"), {
         url: "http://localhost:8765", runScripts: "outside-only", pretendToBeVisual: true,
         virtualConsole: new VirtualConsole().on("jsdomError", error => errors.push(error))
@@ -15,8 +15,8 @@ function boot(seed = {}, coreSource) {
     const w = dom.window;
     const RealDate = w.Date;
     w.Date = class extends RealDate {
-        constructor(...args) { super(...(args.length ? args : [2026, 9, 5, 12])); }
-        static now() { return new RealDate(2026, 9, 5, 12).getTime(); }
+        constructor(...args) { super(...(args.length ? args : today)); }
+        static now() { return new RealDate(...today).getTime(); }
     };
     const observers = [];
     const NativeObserver = w.MutationObserver;
@@ -209,7 +209,89 @@ async function run() {
         w.document.getElementById("autoFillCycleBtn").click();
         assert.equal(rowByDate(w, "2026-09-24"), undefined);
         assert.equal(rowByDate(w, "2026-10-05").notWorking, true);
-        assert.ok(rowByDate(w, "2026-10-06").start); w.close();
+        assert.ok(rowByDate(w, "2026-10-02").start);
+        assert.equal(rowByDate(w, "2026-10-06"), undefined); w.close();
+    });
+    verify("Auto-Fill respects a past cutoff and recovers after a template correction", () => {
+        const template = Array.from({ length: 7 }, (_, i) =>
+            i === 5 ? { start: "07:00", end: "" }
+                : i >= 1 && i <= 4 ? { start: "08:00", end: "16:00" } : { start: "", end: "" });
+        const config = { ...settings, otThreshold: 8, defaultBreak: 0, cycleStartDay: 21, weekTemplate: template };
+        const noPay = { id: "day-off", dateISO: "2026-12-09", notWorking: true, dayChoice: "not-working" };
+        const dom = boot({ [SETTINGS]: config, [ENTRIES]: [noPay] }, undefined, [2026, 11, 18, 12]);
+        const w = dom.window;
+        const fill = () => w.document.getElementById("autoFillCycleBtn").click();
+        let confirmations = [];
+        w.confirm = text => { confirmations.push(text); return true; };
+        field(w, "autoFillThrough", "2026-12-11"); fill();
+        assert.match(confirmations[0], /Skipped Friday/);
+        assert.equal(rowByDate(w, "2026-12-09").notWorking, true);
+        assert.equal(rowByDate(w, "2026-12-11"), undefined);
+        assert.equal(rowByDate(w, "2026-12-14"), undefined);
+        w.document.getElementById("openSettingsBtn").click();
+        field(w, "w5_end", "15:00"); submit(w, "settingsForm");
+        field(w, "autoFillThrough", "2026-12-11"); fill();
+        assert.equal(rowByDate(w, "2026-12-11").end, "15:00");
+        assert.equal(rowByDate(w, "2026-12-14"), undefined);
+        fill();
+        assert.equal(confirmations.length, 2);
+        field(w, "autoFillThrough", "2026-12-19"); fill();
+        assert.match(text(w, "autoFillPreview"), /no later than today/);
+        assert.equal(confirmations.length, 2);
+        w.close();
+    });
+    verify("special election holiday is informational and pay changes only after editing", () => {
+        const date = "2026-11-04";
+        const today = [2026, 10, 5, 12];
+        const template = Array.from({ length: 7 }, (_, index) =>
+            index === 3 ? { start: "08:00", end: "16:00" } : { start: "", end: "" });
+        const config = { ...settings, otThreshold: 8, defaultBreak: 0, weekTemplate: template };
+        const dom = boot({ [SETTINGS]: config }, undefined, today);
+        const w = dom.window;
+        const cell = d => w.document.querySelector(`#cycleCalendar [data-date="${d}"]`);
+        assert.match(cell(date).getAttribute("aria-label"), /election public holiday/);
+        assert.equal(cell(date).classList.contains("is-holiday"), true);
+        assert.equal(storedRows(w).length, 0);
+        assert.equal(money(w), 0);
+        w.document.getElementById("autoFillCycleBtn").click();
+        assert.equal(rowByDate(w, date), undefined);
+        assert.ok(rowByDate(w, "2026-10-28").start);
+        assert.equal(rowByDate(w, "2026-11-11"), undefined);
+        cell(date).click();
+        assert.equal(w.document.getElementById("ed_date").value, date);
+        assert.equal(w.document.getElementById("ed_holiday").checked, false);
+        assert.equal(w.document.getElementById("ed_holiday").disabled, false);
+        field(w, "ed_holiday", true); field(w, "ed_holidayWorked", true);
+        field(w, "ed_dayChoice", "times"); field(w, "ed_start", "08:00"); field(w, "ed_end", "16:00");
+        const before = money(w);
+        submit(w, "editForm");
+        assert.equal(rowByDate(w, date).isHoliday, true);
+        assert.equal(money(w) - before, 1600);
+        field(w, "monthPicker", "2027-11");
+        assert.equal(cell("2027-11-04").classList.contains("is-holiday"), false);
+        w.close();
+    });
+    verify("special holiday marker preserves active and archived pay on reload", () => {
+        const oldCore = process.env.WORKPAY_BASELINE_CORE;
+        const date = "2026-11-04";
+        for (const today of [[2026, 10, 5, 12], [2026, 10, 25, 12]]) {
+            for (const row of [
+                { ...day, id: "unchanged", dateISO: date, start: "08:00", end: "16:00" },
+                { ...day, id: "unchanged", dateISO: date, start: "", end: "", paidOff: true }
+            ]) {
+                const base = boot({ [SETTINGS]: settings, [ENTRIES]: [row] },
+                    oldCore ? fs.readFileSync(oldCore, "utf8") : undefined, today);
+                const saved = snapshot(base.window);
+                const expected = money(base.window);
+                assert.ok(expected > 0);
+                base.window.close();
+                const updated = boot(saved, undefined, today);
+                assert.deepEqual(snapshot(updated.window), saved);
+                assert.equal(money(updated.window), expected);
+                assert.equal(!!rowById(updated.window, "unchanged").isHoliday, false);
+                updated.window.close();
+            }
+        }
     });
     verify("paid off day uses Normal Paid Hours without overtime or a Sunday premium", () => {
         const template = Array.from({ length: 7 }, () => ({ start: "08:00", end: "20:00" }));
