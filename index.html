@@ -371,10 +371,23 @@
                 </div>
             </fieldset>
 
+            <fieldset class="group">
+                <legend>Auto-Fill Worked Days</legend>
+                <label class="control">
+                    <span class="lab">Fill through</span>
+                    <input type="date" id="autoFillThrough" aria-describedby="autoFillPreview" />
+                </label>
+                <p class="helper">Uses your saved Week Template. Only add days you worked. Holidays and saved days are left alone.</p>
+                <p class="helper" id="autoFillPreview" aria-live="polite"></p>
+                <details id="autoFillDatesDisclosure" hidden>
+                    <summary>See dates to be added</summary>
+                    <p class="helper" id="autoFillDates"></p>
+                </details>
+                <button class="btn-secondary" type="button" id="autoFillCycleBtn">Add Worked Days</button>
+            </fieldset>
             <div class="sheet-actions">
-                <button class="btn-secondary" type="button" id="autoFillCycleBtn">Auto-Fill Current Cycle</button>
                 <button class="btn-primary" type="submit" id="saveSettingsBtn">
-                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 3H7a2 2 0 0 0-2 2v14l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg>
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg>
                     Save Settings
                 </button>
             </div>
@@ -526,7 +539,7 @@
 
     <script src="holiday-pay.js?v=13" defer></script>
     <script src="day-choices.js?v=13" defer></script>
-    <script src="core.js?v=13" defer></script>
+    <script src="core.js?v=16" defer></script>
     <script src="direct-date-edit.js?v=13" defer></script>
     <script src="app.js?v=13" defer></script>
 </body>
