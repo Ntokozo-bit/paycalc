@@ -1,7 +1,7 @@
-const CACHE_NAME = "workpay-v13";
+const CACHE_NAME = "workpay-v16";
 const APP_SHELL = [
     "./", "./index.html", "./styles.css",
-    "./holiday-pay.js?v=13", "./day-choices.js?v=13", "./core.js?v=13", "./direct-date-edit.js?v=13", "./app.js?v=13",
+    "./holiday-pay.js?v=13", "./day-choices.js?v=13", "./core.js?v=16", "./direct-date-edit.js?v=13", "./app.js?v=13",
     "./manifest.webmanifest", "./favicon.svg", "./icon-192.png", "./icon-512.png"
 ];
 
