@@ -212,6 +212,21 @@ async function run() {
         assert.ok(rowByDate(w, "2026-10-02").start);
         assert.equal(rowByDate(w, "2026-10-06"), undefined); w.close();
     });
+    verify("Previously saved incomplete Sunday is flagged without changing totals or paid days off", () => {
+        const day = { dateISO: "2026-12-06", start: "07:00", end: "", breakMin: 0 };
+        const kept = { ...day, id: "incomplete" };
+        const paid = { ...day, id: "paid", dateISO: "2026-12-13", start: "", paidOff: true };
+        const short = { ...day, id: "short", dateISO: "2026-12-20", end: "09:00" };
+        const dom = boot({ [SETTINGS]: { ...settings, otThreshold: 8 }, [ENTRIES]: [kept, paid, short] }, undefined, [2026, 11, 18, 12]);
+        const w = dom.window;
+        assert.equal(money(w, "cycleTotal"), 2400);
+        assert.match(text(w, "cycleReviewNotice"), /Review 1 saved shift/);
+        const notices = [...w.document.querySelectorAll("#entryList .entry-review:not([hidden])")];
+        assert.equal(notices.length, 1);
+        assert.match(notices[0].textContent, /Missing end time/);
+        assert.deepEqual(JSON.parse(w.localStorage.getItem(ENTRIES)), [kept, paid, short]);
+        w.close();
+    });
     verify("Auto-Fill respects a past cutoff and recovers after a template correction", () => {
         const template = Array.from({ length: 7 }, (_, i) =>
             i === 5 ? { start: "07:00", end: "" }

@@ -24,6 +24,7 @@
         cycleTotal: document.getElementById("cycleTotal"),
         cycleWindow: document.getElementById("cycleWindow"),
         cycleTitle: document.getElementById("cycleTitle"),
+        cycleReviewNotice: document.getElementById("cycleReviewNotice"),
         cycleSubtitle: document.getElementById("cycleSubtitle"),
         cycleWorkDays: document.getElementById("cycleWorkDays"),
         cycleHours: document.getElementById("cycleHours"),
@@ -622,6 +623,16 @@
             ordinaryDailyHours: null,
             usualSunday
         };
+    }
+
+    function missingWorkTimeMessage(row) {
+        if (row.notWorking || row.paidOff) return "";
+        const holiday = row.isHoliday || isAutoHoliday(row.dateISO);
+        if (holiday && !row.holidayWorked) return "";
+        const noStart = parseTime(row.start) === null;
+        const noEnd = parseTime(row.end) === null;
+        if (!noStart && !noEnd) return "";
+        return noStart && noEnd ? "Missing start and end times" : noStart ? "Missing start time" : "Missing end time";
     }
 
     function calcRow(row) {
@@ -1555,6 +1566,8 @@
     function appendEntryDetails(parent, row, label) {
         const calc = calcRow(row);
         if (label) parent.appendChild(make("h3", "", label));
+        const review = missingWorkTimeMessage(row);
+        if (review) appendDetailRow(parent, "Review this shift", review);
         if (calc.paidOff) {
             appendDetailRow(parent, "Type", "Paid off day");
             appendDetailRow(parent, "Worked hours", "0.00h");
@@ -1708,6 +1721,11 @@
         el.cycleSubtitle.textContent = currentCycle
             ? `${progress.remainingDays} day${progress.remainingDays === 1 ? "" : "s"} left in this cycle. Tap a calendar date to add or inspect a day.`
             : `${viewedMonthName} pay month runs ${formatRange(viewedMonthRange.start, viewedMonthRange.end)}.`;
+        const reviewCount = viewedCycleRows.filter(row => missingWorkTimeMessage(row)).length;
+        el.cycleReviewNotice.hidden = reviewCount === 0;
+        el.cycleReviewNotice.textContent = reviewCount
+            ? `Review ${reviewCount} saved shift${reviewCount === 1 ? "" : "s"} with missing times before using this pay estimate.`
+            : "";
         el.cycleWorkDays.textContent = `${cycleStats.workedDays} day${cycleStats.workedDays === 1 ? "" : "s"}`;
         el.cycleHours.textContent = `${cycleStats.hours.toFixed(2)}h`;
         el.cycleAverage.textContent = money(cycleStats.average);
@@ -1799,6 +1817,11 @@
 
         if (isSunday(row.dateISO)) node.querySelector(".sunday").classList.remove("hide");
         if (row.isHoliday || isAutoHoliday(row.dateISO)) node.querySelector(".holiday").classList.remove("hide");
+
+        const review = missingWorkTimeMessage(row);
+        const notice = node.querySelector(".entry-review");
+        notice.hidden = !review;
+        if (review) notice.textContent = `${review}. Review this shift before relying on its pay estimate.`;
 
         const actions = node.querySelector(".entry-actions");
         if (editable) {

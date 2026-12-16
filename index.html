@@ -60,6 +60,7 @@
                 <span class="eyebrow">Selected pay cycle</span>
                 <h2 id="cycleTitle">Loading cycle</h2>
                 <p id="cycleSubtitle">Tap a date to add or edit a work day.</p>
+                <p id="cycleReviewNotice" class="helper" role="status" hidden></p>
             </div>
             <div class="metric-grid" aria-label="Cycle summary">
                 <div class="metric">
@@ -528,6 +529,7 @@
                 <span class="chip sunday hide">Sunday</span>
                 <span class="chip holiday hide">Holiday</span>
             </div>
+            <p class="helper entry-review" hidden></p>
             <div class="entry-actions">
                 <button class="btn-ghost edit" type="button">Edit</button>
                 <button class="btn-danger remove" type="button">Remove</button>
@@ -539,7 +541,7 @@
 
     <script src="holiday-pay.js?v=13" defer></script>
     <script src="day-choices.js?v=13" defer></script>
-    <script src="core.js?v=16" defer></script>
+    <script src="core.js?v=18" defer></script>
     <script src="direct-date-edit.js?v=13" defer></script>
     <script src="app.js?v=13" defer></script>
 </body>
