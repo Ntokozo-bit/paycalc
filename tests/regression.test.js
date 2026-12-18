@@ -238,7 +238,14 @@ async function run() {
         const fill = () => w.document.getElementById("autoFillCycleBtn").click();
         let confirmations = [];
         w.confirm = text => { confirmations.push(text); return true; };
-        field(w, "autoFillThrough", "2026-12-11"); fill();
+        field(w, "autoFillThrough", "2026-12-11");
+        w.document.getElementById("autoFillThrough").dispatchEvent(new w.Event("input"));
+        const dates = w.document.getElementById("autoFillDatesDisclosure");
+        assert.equal(dates.open, true);
+        assert.equal(dates.hidden, false);
+        assert.match(text(w, "autoFillDates"), /\b(?:8 Dec|Dec 8)\b/);
+        assert.doesNotMatch(text(w, "autoFillDates"), /\b(?:9 Dec|Dec 9|14 Dec|Dec 14)\b/);
+        fill();
         assert.match(confirmations[0], /Skipped Friday/);
         assert.equal(rowByDate(w, "2026-12-09").notWorking, true);
         assert.equal(rowByDate(w, "2026-12-11"), undefined);
@@ -252,6 +259,7 @@ async function run() {
         assert.equal(confirmations.length, 2);
         field(w, "autoFillThrough", "2026-12-19"); fill();
         assert.match(text(w, "autoFillPreview"), /no later than today/);
+        assert.equal(dates.hidden, true);
         assert.equal(confirmations.length, 2);
         w.close();
     });

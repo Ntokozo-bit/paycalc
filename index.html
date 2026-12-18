@@ -380,8 +380,9 @@
                 </label>
                 <p class="helper">Uses your saved Week Template. Only add days you worked. Holidays and saved days are left alone.</p>
                 <p class="helper" id="autoFillPreview" aria-live="polite"></p>
-                <details id="autoFillDatesDisclosure" hidden>
-                    <summary>See dates to be added</summary>
+                <details id="autoFillDatesDisclosure" open hidden>
+                    <summary>Dates to be added</summary>
+                    <p class="helper">See a day you didn’t work? Mark it Not working on the calendar first, then return to Auto-Fill.</p>
                     <p class="helper" id="autoFillDates"></p>
                 </details>
                 <button class="btn-secondary" type="button" id="autoFillCycleBtn">Add Worked Days</button>
@@ -541,7 +542,7 @@
 
     <script src="holiday-pay.js?v=13" defer></script>
     <script src="day-choices.js?v=13" defer></script>
-    <script src="core.js?v=18" defer></script>
+    <script src="core.js?v=19" defer></script>
     <script src="direct-date-edit.js?v=13" defer></script>
     <script src="app.js?v=13" defer></script>
 </body>
