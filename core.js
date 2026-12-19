@@ -1461,6 +1461,9 @@
             start = start || template.start || "";
             end = end || template.end || "";
         }
+        const dayChoice = document.getElementById("qa_dayChoice").value;
+        const worked = dayChoice !== "not-working" && (holiday ? holidayWorked : !el.qa_paidOff.checked);
+        if (worked && !window.WorkPayDayChoices.confirmEqualWorkTimes(start, end)) return;
         const saved = addRow(
             dateStr,
             start,
@@ -1472,7 +1475,7 @@
             !!el.qa_applyOt.checked,
             { useGlobal: true },
             !!el.qa_holidayPayEnabled.checked,
-            document.getElementById("qa_dayChoice").value
+            dayChoice
         );
         if (saved === false) return;
         const nextDate = addDays(dateStr, 1);

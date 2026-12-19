@@ -425,6 +425,10 @@
             return;
         }
 
+        if (start === end) {
+            window.alert("Normal start and end times match. Correct the Week Template, or enter the actual worked times.");
+            return;
+        }
         fields.start.value = start;
         fields.end.value = end;
         fields.breakMin.value = readBool(DEDUCT_BREAK_KEY, true)
@@ -702,6 +706,16 @@
         if (parseInputDate(dateStr)) openEditorForDate(dateStr);
     });
 
+    editForm.addEventListener("submit", event => {
+        const holiday = fields.holiday.checked || isAutoHoliday(fields.date.value);
+        const worked = document.getElementById("ed_dayChoice").value !== "not-working"
+            && (holiday ? fields.holidayWorked.checked : !fields.paidOff.checked);
+        if (worked && !window.WorkPayDayChoices.confirmEqualWorkTimes(fields.start.value, fields.end.value)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            fields.end.focus();
+        }
+    }, true);
     editForm.addEventListener("submit", clearChangedNormalDayMarker, true);
     editForm.addEventListener("submit", saveHistoricalEdit, true);
     fields.normalDay.addEventListener("click", saveNormalDayFromEditor);
