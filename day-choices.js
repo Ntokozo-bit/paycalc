@@ -64,5 +64,10 @@
         sync(prefix);
     }
     for (const prefix of ["qa", "ed"]) field(prefix, "dayChoice").addEventListener("change", () => apply(prefix));
-    window.WorkPayDayChoices = { restore, sync };
+    function confirmEqualWorkTimes(start, end) {
+        return !start || start !== end || window.confirm(
+            "Start and end times match. Save this as a 24-hour shift before breaks? Choose Cancel to correct the times."
+        );
+    }
+    window.WorkPayDayChoices = { restore, sync, confirmEqualWorkTimes };
 })();

@@ -95,6 +95,30 @@ async function run() {
         assert.equal(text(w, "allTimeHours"), "10.00h"); assert.equal(money(w), 1050);
         w.close();
     });
+    verify("Equal worked times require confirmation and Cancel preserves current and archived data", () => {
+        const dom = boot({ [SETTINGS]: { ...settings, defaultBreak: 0, otThreshold: 8 },
+            [ENTRIES]: [{ ...day, dateISO: "2026-08-06", id: "old" }] });
+        const w = dom.window;
+        let prompts = 0;
+        w.confirm = message => { assert.match(message, /24-hour shift/); prompts++; return false; };
+        const before = snapshot(w);
+        field(w, "qa_start", "08:00"); field(w, "qa_end", "08:00"); submit(w, "quickAddForm");
+        assert.equal(prompts, 1); assert.deepEqual(snapshot(w), before);
+        for (const date of ["2026-10-05", "2026-08-06"]) {
+            edit(w, date);
+            field(w, "ed_start", "08:00"); field(w, "ed_end", "08:00"); submit(w, "editForm");
+            assert.deepEqual(snapshot(w), before);
+            assert.equal(w.document.getElementById("editSheet").getAttribute("aria-hidden"), "false");
+        }
+        assert.equal(prompts, 3);
+        edit(w, "2026-10-05");
+        field(w, "ed_start", "20:00"); field(w, "ed_end", "04:00"); submit(w, "editForm");
+        assert.equal(prompts, 3); assert.equal(rowByDate(w, "2026-10-05").end, "04:00");
+        edit(w, "2026-10-06"); field(w, "ed_start", "08:00"); field(w, "ed_end", "08:00");
+        w.confirm = message => { assert.match(message, /24-hour shift/); return true; };
+        submit(w, "editForm"); assert.equal(rowByDate(w, "2026-10-06").end, "08:00");
+        w.close();
+    });
     verify("holiday pay defaults to double all worked hours with no normal OT", () => {
         const dom = boot({ [SETTINGS]: settings }); const w = dom.window;
         assert.equal(money(w), 0);
