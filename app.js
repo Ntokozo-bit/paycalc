@@ -16,7 +16,8 @@
         NORMAL_DAYS: "workpay_normal_days_v1"
     };
     const BACKUP_FORMAT = "workpay-backup";
-    const BACKUP_VERSION = 1;
+    const BACKUP_VERSION = 2;
+    const LEGACY_BACKUP_VERSION = 1;
     const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
     const SA_RULES = Object.freeze({
         effectiveDate: "2026-05-01",
@@ -290,8 +291,11 @@
     }
 
     function validateBackup(payload) {
-        if (!plainObject(payload) || payload.format !== BACKUP_FORMAT || payload.version !== BACKUP_VERSION) {
+        if (!plainObject(payload) || payload.format !== BACKUP_FORMAT) {
             throw new Error("This is not a supported WorkPay backup.");
+        }
+        if (payload.version !== BACKUP_VERSION && payload.version !== LEGACY_BACKUP_VERSION) {
+            throw new Error("This backup version is not supported. Open WorkPay online and refresh before trying again.");
         }
         if (!plainObject(payload.data) || !plainObject(payload.data.settings)) {
             throw new Error("The backup settings are missing or damaged.");
