@@ -5,7 +5,7 @@ const path = require("node:path");
 const { JSDOM, VirtualConsole } = require("jsdom");
 const root = path.resolve(__dirname, "..");
 const read = name => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["holiday-pay.js", "day-choices.js", "core.js", "direct-date-edit.js", "app.js"];
+const scripts = ["holiday-pay.js", "day-choices.js", "calendar-date.js", "core.js", "direct-date-edit.js", "app.js"];
 const errors = [];
 function boot(seed = {}, coreSource, today = [2026, 9, 5, 12]) {
     const dom = new JSDOM(read("index.html"), {
@@ -48,7 +48,7 @@ const storedRows = w => [...JSON.parse(w.localStorage.getItem(ENTRIES) || "[]"),
     ...JSON.parse(w.localStorage.getItem(HISTORY) || "[]").flatMap(cycle => cycle.entries)];
 const rowById = (w, id) => storedRows(w).find(row => row.id === id);
 const rowByDate = (w, date) => storedRows(w).find(row => {
-    const value = new w.Date(row.dateISO);
+    const value = w.WorkPayDates.toDate(row.dateISO);
     const key = [value.getFullYear(), String(value.getMonth() + 1).padStart(2, "0"), String(value.getDate()).padStart(2, "0")].join("-");
     return key === date;
 });
@@ -66,6 +66,25 @@ const verify = (name, callback) => { callback(); console.log("PASS " + name); };
 async function run() {
     require("./holiday-pay.test.js");
     require("./static-integrity.test.js");
+    verify("calendar dates reject impossible dates and keep the first shift in its pay cycle", () => {
+        const archived = { ...day, id: "closed-sunday", dateISO: "2026-12-13", start: "08:00", end: "16:00", breakMin: 0 };
+        const first = { ...archived, id: "cycle-first-day", dateISO: "2026-12-21" };
+        const cycle = { key: "2026-11-21_2026-12-20", startISO: "2026-11-21", endISO: "2026-12-20", entries: [archived] };
+        const dom = boot({ [SETTINGS]: { ...settings, cycleStartDay: 21 }, [ENTRIES]: [first], [HISTORY]: [cycle] }, undefined, [2026, 11, 21, 12]);
+        const w = dom.window;
+        assert.equal(w.WorkPayDates.key("2024-02-29"), "2024-02-29");
+        assert.equal(w.WorkPayDates.key("2026-02-29"), "");
+        assert.equal(w.WorkPayDates.key("2026-04-31"), "");
+        assert.equal(rowByDate(w, "2026-12-21").id, "cycle-first-day");
+        const calendar = w.document.querySelector('#cycleCalendar [data-date="2026-12-21"]');
+        assert.match(calendar.textContent, /800/);
+        assert.equal(money(w), 2400);
+        const persisted = snapshot(w);
+        assert.equal(persisted[ENTRIES][0].dateISO, "2026-12-21");
+        assert.equal(persisted[HISTORY][0].startISO, "2026-11-21");
+        assert.equal(persisted[HISTORY][0].endISO, "2026-12-20");
+        w.close();
+    });
     verify("saved active and historical days survive startup and repeated reloads", () => {
         const history = [{ key: "old", startISO: "2026-08-21", endISO: "2026-09-20", entries: [{ ...day, id: "past", dateISO: "2026-09-01", overrides: { useGlobal: false, hourly: 70, otThreshold: 9, otMultiplier: 1.5 } }] }];
         let dom = boot({ [SETTINGS]: settings, [ENTRIES]: [day], [HISTORY]: history }, process.env.WORKPAY_TEST_CORE ? fs.readFileSync(process.env.WORKPAY_TEST_CORE, "utf8") : undefined);
