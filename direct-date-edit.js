@@ -6,6 +6,8 @@
 (function () {
     "use strict";
 
+    const { parseKey: parseInputDate, key: localDateKey, toDate } = window.WorkPayDates;
+
     const STORE = {
         SETTINGS: "paycalc_settings_v2",
         ENTRIES: "paycalc_entries_v2",
@@ -140,30 +142,12 @@
         return Math.max(min, Math.min(max, number));
     }
 
-    function parseInputDate(dateStr) {
-        if (typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
-        const [year, month, day] = dateStr.split("-").map(Number);
-        const date = new Date(year, month - 1, day);
-        if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
-        return date;
-    }
-
-    function localDateKey(value) {
-        const date = value instanceof Date ? value : new Date(value);
-        if (Number.isNaN(date.getTime())) return "";
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, "0");
-        const day = String(date.getDate()).padStart(2, "0");
-        return `${year}-${month}-${day}`;
-    }
-
     function inputDateToIso(dateStr) {
-        const date = parseInputDate(dateStr) || new Date();
-        return new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString();
+        return localDateKey(dateStr) || localDateKey(new Date());
     }
 
     function addDays(value, days) {
-        const date = value instanceof Date ? new Date(value) : new Date(value);
+        const date = toDate(value);
         date.setDate(date.getDate() + days);
         return date;
     }

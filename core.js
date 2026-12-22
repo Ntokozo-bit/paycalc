@@ -8,6 +8,7 @@
     "use strict";
 
     const { calculatePublicHolidayPay } = window.WorkPayRules;
+    const { parseKey: parseInputDate, toDate, key: ymd } = window.WorkPayDates;
 
     const STORE = {
         SETTINGS: "paycalc_settings_v2",
@@ -226,43 +227,8 @@
         return h * 60 + m;
     }
 
-    function parseInputDate(str) {
-        if (typeof str !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
-        const parts = str.split("-").map(Number);
-        const date = new Date(parts[0], parts[1] - 1, parts[2]);
-        if (date.getFullYear() !== parts[0] || date.getMonth() !== parts[1] - 1 || date.getDate() !== parts[2]) return null;
-        return date;
-    }
-
-    function toDate(value) {
-        if (value instanceof Date) return new Date(value.getFullYear(), value.getMonth(), value.getDate());
-        if (typeof value === "string") {
-            const inputDate = parseInputDate(value);
-            if (inputDate) return inputDate;
-            const parsed = new Date(value);
-            if (!Number.isNaN(parsed.getTime())) {
-                return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
-            }
-        }
-        if (typeof value === "number") {
-            const parsed = new Date(value);
-            if (!Number.isNaN(parsed.getTime())) return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
-        }
-        return null;
-    }
-
-    function ymd(value) {
-        const d = toDate(value);
-        if (!d) return "";
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, "0");
-        const day = String(d.getDate()).padStart(2, "0");
-        return `${y}-${m}-${day}`;
-    }
-
     function dateISO(dateStr) {
-        const d = parseInputDate(dateStr) || toDate(dateStr) || startOfToday();
-        return d.toISOString();
+        return ymd(dateStr) || ymd(startOfToday());
     }
 
     function addDays(value, days) {
@@ -504,7 +470,7 @@
 
         return {
             id: source.id || `${date.getTime()}_${index}`,
-            dateISO: date.toISOString(),
+            dateISO: toDate(source.dateISO) ? source.dateISO : ymd(date),
             start: source.start || "",
             end: source.end || "",
             breakMin: clamp(source.breakMin ?? 0, 0, 24 * 60),
@@ -537,8 +503,8 @@
             const key = cycle.key || cycleKey({ start, end });
             return {
                 key,
-                startISO: start.toISOString(),
-                endISO: end.toISOString(),
+                startISO: toDate(cycle.startISO) ? cycle.startISO : ymd(start),
+                endISO: toDate(cycle.endISO) ? cycle.endISO : ymd(end),
                 archivedAt: cycle.archivedAt || new Date().toISOString(),
                 entries: entriesForCycle,
                 index
@@ -1036,8 +1002,8 @@
             if (!cycle) {
                 cycle = {
                     key,
-                    startISO: range.start.toISOString(),
-                    endISO: range.end.toISOString(),
+                    startISO: ymd(range.start),
+                    endISO: ymd(range.end),
                     archivedAt: new Date().toISOString(),
                     entries: []
                 };

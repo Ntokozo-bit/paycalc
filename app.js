@@ -5,6 +5,8 @@
 (function () {
     "use strict";
 
+    const { key: dateKey, parseKey: localDateFromKey, toDate } = window.WorkPayDates;
+
     const STORE = {
         SETTINGS: "paycalc_settings_v2",
         ENTRIES: "paycalc_entries_v2",
@@ -14,7 +16,8 @@
         NORMAL_DAYS: "workpay_normal_days_v1"
     };
     const BACKUP_FORMAT = "workpay-backup";
-    const BACKUP_VERSION = 1;
+    const BACKUP_VERSION = 2;
+    const LEGACY_BACKUP_VERSION = 1;
     const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
     const SA_RULES = Object.freeze({
         effectiveDate: "2026-05-01",
@@ -273,7 +276,7 @@
 
     function validBackupRow(row) {
         if (!plainObject(row) || typeof row.dateISO !== "string") return false;
-        if (Number.isNaN(new Date(row.dateISO).getTime())) return false;
+        if (!toDate(row.dateISO)) return false;
         if (row.start !== undefined && typeof row.start !== "string") return false;
         if (row.end !== undefined && typeof row.end !== "string") return false;
         if (row.start && parseTime(row.start) === null) return false;
@@ -288,8 +291,11 @@
     }
 
     function validateBackup(payload) {
-        if (!plainObject(payload) || payload.format !== BACKUP_FORMAT || payload.version !== BACKUP_VERSION) {
+        if (!plainObject(payload) || payload.format !== BACKUP_FORMAT) {
             throw new Error("This is not a supported WorkPay backup.");
+        }
+        if (payload.version !== BACKUP_VERSION && payload.version !== LEGACY_BACKUP_VERSION) {
+            throw new Error("This backup version is not supported. Open WorkPay online and refresh before trying again.");
         }
         if (!plainObject(payload.data) || !plainObject(payload.data.settings)) {
             throw new Error("The backup settings are missing or damaged.");
@@ -374,8 +380,15 @@
                 const payload = validateBackup(JSON.parse(await file.text()));
                 const activeCount = payload.data.entries.length;
                 const historicalCount = payload.data.history.reduce((sum, cycle) => sum + cycle.entries.length, 0);
+                const allRows = [...payload.data.entries, ...payload.data.history.flatMap(cycle => cycle.entries)];
+                const hasLegacyDates = allRows.some(row => !localDateFromKey(row.dateISO))
+                    || payload.data.history.some(cycle =>
+                        [cycle.startISO, cycle.endISO].some(date => date && !localDateFromKey(date)));
+                const dateWarning = hasLegacyDates
+                    ? "\n\nThis backup includes older dates. Use the time zone where those workdays were originally saved, or their dates and pay may change. If you are unsure, cancel and keep the backup."
+                    : "";
                 const ok = window.confirm(
-                    `Restore ${activeCount + historicalCount} saved workday${activeCount + historicalCount === 1 ? "" : "s"} from ${file.name}? This replaces data on this device.`
+                    `Restore ${activeCount + historicalCount} saved workday${activeCount + historicalCount === 1 ? "" : "s"} from ${file.name}? This replaces data on this device.${dateWarning}`
                 );
                 if (!ok) return;
                 applyBackup(payload);
@@ -388,27 +401,11 @@
         });
     }
 
-    function dateKey(value) {
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return "";
-        return [
-            date.getFullYear(),
-            String(date.getMonth() + 1).padStart(2, "0"),
-            String(date.getDate()).padStart(2, "0")
-        ].join("-");
-    }
-
     function parseTime(value) {
         if (typeof value !== "string" || !/^\d{2}:\d{2}$/.test(value)) return null;
         const [hours, minutes] = value.split(":").map(Number);
         if (hours > 23 || minutes > 59) return null;
         return hours * 60 + minutes;
-    }
-
-    function localDateFromKey(key) {
-        const [year, month, day] = String(key).split("-").map(Number);
-        const date = new Date(year, month - 1, day);
-        return Number.isNaN(date.getTime()) ? null : date;
     }
 
     function rowTiming(row) {
