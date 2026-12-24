@@ -16,7 +16,7 @@ module.exports = async function () {
     const context = vm.createContext({
         URL,
         self: { location: { origin: "http://localhost" }, addEventListener: (name, callback) => handlers.set(name, callback) },
-        caches: { open: async name => { assert.equal(name, "workpay-v21"); return cache; } },
+        caches: { open: async name => { assert.equal(name, "workpay-v22"); return cache; } },
         fetch: async () => { if (!online) throw new Error("offline"); return cloneable("fresh-script"); }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../service-worker.js"), "utf8"), context);
