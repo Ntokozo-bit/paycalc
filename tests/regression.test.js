@@ -270,6 +270,65 @@ async function run() {
         assert.deepEqual(JSON.parse(w.localStorage.getItem(ENTRIES)), [kept, paid, short]);
         w.close();
     });
+    verify("overnight review warns only when special-day pay could differ, without changing records", () => {
+        const cases = [
+            ["2026-12-24", "22:00", "06:00", 60, true, 700],
+            ["2026-12-24", "18:00", "01:00", 0, false, 700],
+            ["2026-12-24", "20:10", "04:10", 30, true, 750],
+            ["2026-12-29", "22:00", "06:00", 0, false, 800],
+            ["2027-01-02", "20:00", "04:00", 0, true, 800],
+            ["2027-01-03", "20:00", "04:00", 0, false, 1600],
+            ["2027-01-03", "22:00", "06:00", 0, true, 1600],
+            ["2027-01-02", "20:00", "00:00", 0, false, 400],
+            ["2026-12-24", "22:00", "06:00", 480, false, 0],
+            ["2026-12-25", "22:00", "06:00", 0, true, 1600],
+            ["2026-12-26", "22:00", "06:00", 0, true, 1600],
+        ];
+        for (const [dateISO, start, end, breakMin, expected, amount] of cases) {
+            const holiday = dateISO === "2026-12-25" || dateISO === "2026-12-26";
+            const row = { id: "test-overnight", dateISO, start, end, breakMin,
+                isHoliday: holiday, holidayWorked: holiday, holidayWasOrdinaryWorkday: true };
+            const seed = { [SETTINGS]: { ...settings, otThreshold: 8, cycleStartDay: 21,
+                sundayMultiplier: 2, holidayMultiplier: 2, holidayPayMode: "all-hours" }, [ENTRIES]: [row] };
+            const dom = boot(seed, undefined, [2027, 0, 4, 12]);
+            const w = dom.window;
+            const notice = w.document.querySelector("#entryList .entry-review");
+            assert.equal(!notice.hidden, expected, dateISO + " " + start + " " + end);
+            assert.equal(!w.document.getElementById("cycleReviewNotice").hidden, expected);
+            assert.equal(money(w), amount, dateISO + " " + start + " " + end);
+            assert.deepEqual(JSON.parse(w.localStorage.getItem(ENTRIES)), [row]);
+            const saved = snapshot(w);
+            w.close();
+            const reload = boot(saved, undefined, [2027, 0, 4, 12]);
+            assert.equal(!reload.window.document.querySelector("#entryList .entry-review").hidden, expected);
+            assert.equal(money(reload.window), amount);
+            reload.window.close();
+        }
+    });
+    verify("overnight review respects manual holidays and excludes unpaid or leave rows", () => {
+        const rows = [
+            { id: "marker-cross", dateISO: "2026-11-03", start: "22:00", end: "06:00", breakMin: 0 },
+            { id: "manual-cross", dateISO: "2026-11-10", start: "22:00", end: "06:00", breakMin: 0 },
+            { id: "manual-holiday", dateISO: "2026-11-11", isHoliday: true, holidayWorked: false, notWorking: true },
+            { id: "unpaid", dateISO: "2026-11-07", notWorking: true, start: "22:00", end: "06:00" },
+            { id: "leave", dateISO: "2026-11-14", paidOff: true, start: "22:00", end: "06:00" },
+            { id: "missing", dateISO: "2026-11-15", start: "22:00", end: "" }
+        ];
+        const dom = boot({ [SETTINGS]: { ...settings, otThreshold: 8, cycleStartDay: 21 }, [ENTRIES]: rows }, undefined, [2026, 10, 16, 12]);
+        const w = dom.window;
+        assert.match(text(w, "cycleReviewNotice"), /Review 3 saved shifts with missing times or overnight special-day pay/);
+        assert.equal(w.document.querySelectorAll("#entryList .entry-review:not([hidden])").length, 3);
+        assert.equal(rowByDate(w, "2026-11-04"), undefined);
+        assert.deepEqual(JSON.parse(w.localStorage.getItem(ENTRIES)), rows);
+        const saved = snapshot(w), amount = money(w);
+        w.close();
+        const archived = boot(saved, undefined, [2026, 10, 22, 12]);
+        assert.equal(money(archived.window), amount);
+        archived.window.document.getElementById("prevMonthBtn").click();
+        assert.match(text(archived.window, "cycleReviewNotice"), /Review 3 saved shifts/);
+        assert.equal(rowByDate(archived.window, "2026-11-04"), undefined);
+        archived.window.close();
+    });
     verify("Auto-Fill respects a past cutoff and recovers after a template correction", () => {
         const template = Array.from({ length: 7 }, (_, i) =>
             i === 5 ? { start: "07:00", end: "" }

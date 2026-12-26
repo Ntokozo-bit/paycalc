@@ -601,6 +601,43 @@
         return noStart && noEnd ? "Missing start and end times" : noStart ? "Missing start time" : "Missing end time";
     }
 
+    // Review only. The diary date and existing calculation remain unchanged.
+    // BCEA ss16(5), 18(5): a special day wins a tie; unpaid break placement
+    // may affect the greater portion of the shift.
+    function overnightReviewMessage(row) {
+        if (row.notWorking || row.paidOff) return "";
+        const startHoliday = !!row.isHoliday || isAutoHoliday(row.dateISO);
+        if (startHoliday && !row.holidayWorked) return "";
+        const start = parseTime(row.start);
+        const end = parseTime(row.end);
+        if (start === null || end === null || end > start || end === 0) return "";
+        const nextDate = addDays(row.dateISO, 1);
+        if (!nextDate) return "";
+        const before = 1440 - start;
+        const after = end;
+        const unpaid = clamp(row.breakMin, 0, 1440);
+        if (unpaid >= before + after) return "";
+        const firstSpecial = startHoliday || isSunday(row.dateISO);
+        const nextKey = ymd(nextDate);
+        const nextSpecial = isAutoHoliday(nextDate) || isSunday(nextDate)
+            || !!specialHolidayNotice(nextDate)
+            || allEntries().some(item => item.isHoliday && ymd(item.dateISO) === nextKey);
+        if (!firstSpecial && !nextSpecial) return "";
+        const maxBeforeBreak = Math.min(unpaid, before);
+        const maxDifference = after - before - unpaid + 2 * maxBeforeBreak;
+        // Two special dates can have different entitlements. Do not choose
+        // between them here. Review only if work after midnight is possible.
+        const review = firstSpecial && nextSpecial
+            ? after > unpaid - maxBeforeBreak
+            : nextSpecial ? maxDifference >= 0 : maxDifference > 0;
+        if (!review) return "";
+        return "Overnight shift crosses into or out of a Sunday/holiday; check which day's pay applies";
+    }
+
+    function shiftReviewMessage(row) {
+        return missingWorkTimeMessage(row) || overnightReviewMessage(row);
+    }
+
     function calcRow(row) {
         const sunday = isSunday(row.dateISO);
         const holiday = !!row.isHoliday || isAutoHoliday(row.dateISO);
@@ -1535,7 +1572,7 @@
     function appendEntryDetails(parent, row, label) {
         const calc = calcRow(row);
         if (label) parent.appendChild(make("h3", "", label));
-        const review = missingWorkTimeMessage(row);
+        const review = shiftReviewMessage(row);
         if (review) appendDetailRow(parent, "Review this shift", review);
         if (calc.paidOff) {
             appendDetailRow(parent, "Type", "Paid off day");
@@ -1690,10 +1727,14 @@
         el.cycleSubtitle.textContent = currentCycle
             ? `${progress.remainingDays} day${progress.remainingDays === 1 ? "" : "s"} left in this cycle. Tap a calendar date to add or inspect a day.`
             : `${viewedMonthName} pay month runs ${formatRange(viewedMonthRange.start, viewedMonthRange.end)}.`;
-        const reviewCount = viewedCycleRows.filter(row => missingWorkTimeMessage(row)).length;
+        const missingCount = viewedCycleRows.filter(row => missingWorkTimeMessage(row)).length;
+        const overnightCount = viewedCycleRows.filter(row => !missingWorkTimeMessage(row) && overnightReviewMessage(row)).length;
+        const reviewCount = missingCount + overnightCount;
         el.cycleReviewNotice.hidden = reviewCount === 0;
+        const reasons = missingCount && overnightCount ? "with missing times or overnight special-day pay"
+            : missingCount ? "with missing times" : "with overnight special-day pay";
         el.cycleReviewNotice.textContent = reviewCount
-            ? `Review ${reviewCount} saved shift${reviewCount === 1 ? "" : "s"} with missing times before using this pay estimate.`
+            ? `Review ${reviewCount} saved shift${reviewCount === 1 ? "" : "s"} ${reasons} before using this pay estimate.`
             : "";
         el.cycleWorkDays.textContent = `${cycleStats.workedDays} day${cycleStats.workedDays === 1 ? "" : "s"}`;
         el.cycleHours.textContent = `${cycleStats.hours.toFixed(2)}h`;
@@ -1787,7 +1828,7 @@
         if (isSunday(row.dateISO)) node.querySelector(".sunday").classList.remove("hide");
         if (row.isHoliday || isAutoHoliday(row.dateISO)) node.querySelector(".holiday").classList.remove("hide");
 
-        const review = missingWorkTimeMessage(row);
+        const review = shiftReviewMessage(row);
         const notice = node.querySelector(".entry-review");
         notice.hidden = !review;
         if (review) notice.textContent = `${review}. Review this shift before relying on its pay estimate.`;
