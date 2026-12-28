@@ -1886,7 +1886,8 @@
             "SpecialHours",
             "PaidBaseHours",
             "SpecialType",
-            "DayPay"
+            "DayPay",
+            "Review"
         ];
         const rows = allEntries().sort(compareEntriesDesc).map(row => {
             const d = toDate(row.dateISO);
@@ -1911,7 +1912,8 @@
                 calc.specialH.toFixed(2),
                 calc.paidHours.toFixed(2),
                 calc.specialType || "normal",
-                calc.amount.toFixed(2)
+                calc.amount.toFixed(2),
+                shiftReviewMessage(row)
             ].map(csvCell).join(",");
         });
         const csv = [headers.map(csvCell).join(","), ...rows].join("\n");

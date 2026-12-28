@@ -329,6 +329,38 @@ async function run() {
         assert.equal(rowByDate(archived.window, "2026-11-04"), undefined);
         archived.window.close();
     });
+    verify("CSV exports the same review warnings for active and archived shifts without changing stored data", () => {
+        const row = (date, start = "22:00", end = "06:00", extra = {}) =>
+            ({ id: date, dateISO: date, start, end, breakMin: 0, ...extra });
+        const rows = [row("2026-12-24"), row("2026-12-29"), row("2026-12-30", "07:00", ""),
+            row("2027-01-02", "22:00", "06:00", { paidOff: true }), row("2027-01-03", "", "", { notWorking: true })];
+        const archive = { key: "2026-11-21_2026-12-20", startISO: "2026-11-21", endISO: "2026-12-20",
+            entries: [row("2026-12-19"), row("2026-12-15", "", "16:00"),
+                row("2026-12-16", "", "", { isHoliday: true, holidayWorked: false })] };
+        const dom = boot({ [SETTINGS]: { ...settings, otThreshold: 8, cycleStartDay: 21 },
+            [ENTRIES]: rows, [HISTORY]: [archive] }, undefined, [2027, 0, 4, 12]);
+        const w = dom.window, before = snapshot(w), amount = money(w);
+        let exported, filename;
+        w.Blob = class { constructor(parts) { exported = parts.join(""); } };
+        w.URL.createObjectURL = () => "blob:synthetic";
+        w.URL.revokeObjectURL = () => {};
+        w.HTMLAnchorElement.prototype.click = function() { filename = this.download; };
+        w.document.getElementById("fabExport").click();
+        assert.equal(filename, "workpay-timesheet.csv");
+        const csv = exported.split("\n").map(line => line.slice(1, -1).split('","'));
+        assert.deepEqual(csv[0].slice(-3), ["SpecialType", "DayPay", "Review"]);
+        assert.equal(csv.length, 9);
+        assert.ok(csv.every(line => line.length === 19));
+        const byDate = Object.fromEntries(csv.slice(1).map(line => [line[1], line[18]]));
+        assert.match(byDate["2026-12-19"], /Overnight shift/);
+        assert.match(byDate["2026-12-24"], /Overnight shift/);
+        assert.equal(byDate["2026-12-15"], "Missing start time");
+        assert.equal(byDate["2026-12-30"], "Missing end time");
+        for (const date of ["2026-12-29", "2027-01-02", "2027-01-03", "2026-12-16"]) assert.equal(byDate[date], "");
+        assert.deepEqual(snapshot(w), before);
+        assert.equal(money(w), amount);
+        w.close();
+    });
     verify("Auto-Fill respects a past cutoff and recovers after a template correction", () => {
         const template = Array.from({ length: 7 }, (_, i) =>
             i === 5 ? { start: "07:00", end: "" }
