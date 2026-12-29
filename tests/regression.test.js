@@ -178,6 +178,85 @@ async function run() {
         const saved = snapshot(w); w.close(); const reload = boot(saved);
         assert.equal(rowById(reload.window, "historic-holiday").holidayPayEnabled, false); reload.window.close();
     });
+    verify("unchanged-date archived edits stay in original cycle after either start-day change", () => {
+        for (const [oldStart, newStart, date] of [[21, 24, "2026-12-19"], [24, 21, "2026-12-22"]]) {
+            const fixture = { id: "archived", dateISO: date, start: "22:00", end: "06:00", breakMin: 0, applyOvertime: false };
+            let dom = boot({ [SETTINGS]: { ...settings, hourly: 100, otThreshold: 8, cycleStartDay: oldStart },
+                [ENTRIES]: [fixture] }, undefined, [2026, 11, 28, 12]);
+            const w = dom.window;
+            const before = snapshot(w)[HISTORY][0];
+            assert.equal(before.entries[0].overrides.hourly, 100);
+            w.document.getElementById("openSettingsBtn").click();
+            field(w, "s_cycleStart", String(newStart)); field(w, "s_hourly", "150"); submit(w, "settingsForm");
+            assert.equal(money(w), 800);
+            assert.deepEqual(snapshot(w)[HISTORY][0], before);
+            edit(w, date); submit(w, "editForm");
+            let after = snapshot(w);
+            assert.equal(after[ENTRIES].length, 0);
+            assert.equal(after[HISTORY].length, 1);
+            assert.equal(after[HISTORY][0].key, before.key);
+            assert.equal(after[HISTORY][0].startISO, before.startISO);
+            assert.equal(after[HISTORY][0].endISO, before.endISO);
+            assert.equal(after[HISTORY][0].archivedAt, before.archivedAt);
+            assert.equal(after[HISTORY][0].entries[0].id, fixture.id);
+            assert.equal(money(w), 800);
+            edit(w, date); field(w, "ed_end", "05:30");
+            const saved = snapshot(w), originalSet = w.Storage.prototype.setItem;
+            let once = true;
+            w.Storage.prototype.setItem = function(key, value) {
+                if (key === HISTORY && once) { once = false; throw new Error("Quota exceeded"); }
+                return originalSet.call(this, key, value);
+            };
+            submit(w, "editForm");
+            assert.deepEqual(snapshot(w), saved); assert.equal(money(w), 800);
+            assert.equal(w.document.getElementById("editSheet").getAttribute("aria-hidden"), "false");
+            w.Storage.prototype.setItem = originalSet;
+            submit(w, "editForm");
+            after = snapshot(w);
+            assert.equal(after[HISTORY][0].key, before.key);
+            assert.equal(after[HISTORY][0].entries[0].overrides.hourly, 100);
+            assert.equal(after[HISTORY][0].entries[0].overrides.ordinaryDailyHours, 8);
+            assert.equal(money(w), 750);
+            w.close();
+            dom = boot(after, undefined, [2026, 11, 28, 12]);
+            assert.equal(money(dom.window), 750);
+            assert.equal(snapshot(dom.window)[HISTORY][0].key, before.key);
+            // Moving the date deliberately still uses the normal active/current-cycle route.
+            edit(dom.window, date); field(dom.window, "ed_date", "2026-12-28"); submit(dom.window, "editForm");
+            const moved = snapshot(dom.window);
+            assert.equal(moved[ENTRIES].length, 1);
+            assert.equal(moved[ENTRIES][0].id, fixture.id);
+            assert.equal(moved[ENTRIES][0].dateISO, "2026-12-28");
+            assert.equal(moved[HISTORY][0].entries.length, 0);
+            assert.equal(money(dom.window), 750); dom.window.close();
+        }
+    });
+    async function verifyHistoricalNormalDay() {
+        const date = "2026-12-19", fixture = { id: "archived-normal", dateISO: date, start: "22:00", end: "06:00", breakMin: 0, applyOvertime: false };
+        const template = Array.from({ length: 7 }, () => ({ start: "08:00", end: "16:00" }));
+        const dom = boot({ [SETTINGS]: { ...settings, hourly: 100, otThreshold: 8, defaultBreak: 0, cycleStartDay: 21, weekTemplate: template },
+            [ENTRIES]: [fixture] }, undefined, [2026, 11, 28, 12]), w = dom.window;
+        const original = snapshot(w)[HISTORY][0];
+        w.document.getElementById("openSettingsBtn").click(); field(w, "s_cycleStart", "24"); field(w, "s_hourly", "150"); submit(w, "settingsForm");
+        edit(w, date); w.document.getElementById("ed_normalDay").click();
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const saved = snapshot(w);
+        assert.equal(saved[ENTRIES].length, 0);
+        assert.equal(saved[HISTORY][0].key, original.key);
+        assert.equal(saved[HISTORY][0].entries[0].start, "08:00");
+        assert.equal(saved[HISTORY][0].entries[0].overrides.useGlobal, false);
+        assert.equal(saved[HISTORY][0].entries[0].overrides.hourly, 150);
+        assert.equal(money(w), 1200); // Explicit normal-day shortcut selects current global rate then freezes it.
+        edit(w, date);
+        assert.equal(w.document.getElementById("ed_normalDay").getAttribute("aria-pressed"), "true");
+        w.document.getElementById("ed_normalDay").click();
+        const restored = snapshot(w);
+        assert.deepEqual(restored[HISTORY][0].entries, original.entries);
+        assert.equal(restored[HISTORY][0].key, original.key);
+        assert.equal(money(w), 800);
+        w.close(); console.log("PASS archived Normal Day stays in original cycle and cancel restores frozen shift");
+    }
+    await verifyHistoricalNormalDay();
     verify("failed edit keeps stored data, totals and editor intact", () => {
         const dom = boot({ [SETTINGS]: settings, [ENTRIES]: [day] }); const w = dom.window;
         edit(w, "2026-10-05"); field(w, "ed_end", "21:00");
