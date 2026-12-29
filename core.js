@@ -1015,6 +1015,11 @@
         };
     }
 
+    // Direct historical editing uses the same rate snapshot as normal archiving.
+    window.WorkPayArchive = Object.freeze({
+        freezeEditedRow: row => freezeRowForHistory(normalizeEntry(row, 0))
+    });
+
     function archiveCompletedCycles() {
         const current = getCurrentCycleRange();
         const active = [];

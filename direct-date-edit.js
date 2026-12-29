@@ -239,12 +239,14 @@
         renderNormalDayButton(false, "");
     }
 
-    function hasNormalDayShape(row) {
+    // An explicit Normal Day marker remains valid when archiving freezes the rates.
+    // Auto-detection still requires the original global-rate shape.
+    function hasNormalDayShape(row, historical = false) {
         return !!row
             && !row.isHoliday
             && !row.paidOff
             && row.applyOvertime === false
-            && (!row.overrides || row.overrides.useGlobal !== false);
+            && (historical || !row.overrides || row.overrides.useGlobal !== false);
     }
 
     function matchesConfiguredNormalDay(row, dateStr, settings) {
@@ -284,7 +286,7 @@
         const state = readNormalDayState();
         let marker = state[dateStr] || null;
 
-        if (marker && (!saved || !hasNormalDayShape(saved.row))) {
+        if (marker && (!saved || !hasNormalDayShape(saved.row, saved.historical))) {
             delete state[dateStr];
             writeNormalDayState(state, false);
             marker = null;
@@ -458,7 +460,7 @@
             }
 
             const stored = findSavedRow(dateStr);
-            if (!stored || !hasNormalDayShape(stored.row)) {
+            if (!stored || !hasNormalDayShape(stored.row, stored.historical)) {
                 restoreStoredValue(NORMAL_DAY_STATE_KEY, previousNormalDays);
                 fields.normalDay.dataset.saving = "false";
                 renderNormalDayButton(false, dateStr);
@@ -650,7 +652,7 @@
             ? pendingHistoricalEdit.row.holidayWasOrdinaryWorkday
             : holiday && !!template.start && !!template.end;
 
-        cleanActive.push({
+        const updatedRow = {
             ...pendingHistoricalEdit.row,
             id: pendingHistoricalEdit.id,
             dayChoice: document.getElementById("ed_dayChoice").value,
@@ -666,7 +668,25 @@
             paidOff: !holiday && !!fields.paidOff.checked,
             applyOvertime: !!fields.applyOt.checked,
             overrides: { ...buildOverridesFromForm(), holidayPayMode: pendingHistoricalEdit.row.overrides?.holidayPayMode ?? settings.holidayPayMode ?? "all-hours" }
-        });
+        };
+
+        if (sameDate) {
+            // The pay-cycle setting may have changed since this shift was
+            // archived. Editing the hours must not refile its original date.
+            const originalCycleIndex = (Array.isArray(history) ? history : []).findIndex(cycle =>
+                (Array.isArray(cycle.entries) ? cycle.entries : []).some(row => row.id === pendingHistoricalEdit.id
+                    && localDateKey(row.dateISO) === dateStr));
+            if (originalCycleIndex < 0 || !window.WorkPayArchive) {
+                window.alert("WorkPay could not find the original archived shift. Reopen the day and try again.");
+                if (pendingNormalDaySave) pendingNormalDaySave.failed = true;
+                return;
+            }
+            const originalEntryIndex = history[originalCycleIndex].entries.findIndex(row => row.id === pendingHistoricalEdit.id);
+            cleanHistory[originalCycleIndex].entries.splice(originalEntryIndex, 0, window.WorkPayArchive.freezeEditedRow(updatedRow));
+        } else {
+            // A deliberate date move keeps the existing current-cycle behavior.
+            cleanActive.push(updatedRow);
+        }
 
         if (!writeHistoricalMove(cleanActive, cleanHistory)) {
             if (pendingNormalDaySave) pendingNormalDaySave.failed = true;
