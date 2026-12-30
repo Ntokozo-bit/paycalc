@@ -194,6 +194,16 @@ button {
     padding-bottom: 88px;
 }
 
+#storageChangedNotice {
+    grid-column: 1 / -1;
+    padding: 12px;
+    border: 1px solid rgba(255, 209, 102, .48);
+    border-radius: var(--radius);
+    background: rgba(255, 209, 102, .1);
+    color: #ffe9a8;
+    line-height: 1.45;
+}
+
 .hero-panel,
 .panel {
     background: var(--surface);

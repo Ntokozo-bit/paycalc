@@ -114,7 +114,8 @@
         } catch {}
     }
 
-    function prepareStoredBreakPreference() {
+    function prepareStoredBreakPreference(afterRestore = false) {
+        if (!afterRestore && !window.WorkPayStorageGuard.check(true)) return;
         const settings = readJson(STORE.SETTINGS, null);
         if (!settings || typeof settings !== "object") return;
         const deduct = readBool(STORE.DEDUCT_BREAK, true);
@@ -387,12 +388,13 @@
                 const dateWarning = hasLegacyDates
                     ? "\n\nThis backup includes older dates. Use the time zone where those workdays were originally saved, or their dates and pay may change. If you are unsure, cancel and keep the backup."
                     : "";
+                if (!window.WorkPayStorageGuard.check()) return;
                 const ok = window.confirm(
                     `Restore ${activeCount + historicalCount} saved workday${activeCount + historicalCount === 1 ? "" : "s"} from ${file.name}? This replaces data on this device.${dateWarning}`
                 );
-                if (!ok) return;
+                if (!ok || !window.WorkPayStorageGuard.check()) return;
                 applyBackup(payload);
-                prepareStoredBreakPreference();
+                prepareStoredBreakPreference(true);
                 document.dispatchEvent(new CustomEvent("workpay:data-changed"));
                 showToast("Backup restored");
             } catch (error) {
