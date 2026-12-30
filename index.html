@@ -16,7 +16,7 @@
     <link rel="icon" href="favicon.svg?v=22" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=27" />
 </head>
 <body class="app">
     <header class="m-header">
@@ -126,13 +126,17 @@
                 </div>
             </div>
 
-            <div class="legend" aria-label="Calendar colors">
+            <div class="legend" aria-label="Calendar colors and shift markers">
                 <span><i class="dot worked"></i>Worked</span>
+                <span class="shift-legend shift-day"><svg class="shift-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg>Day shift</span>
+                <span class="shift-legend shift-night"><svg class="shift-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14.1A9 9 0 0 1 9.9 3.2 9 9 0 1 0 20.8 14.1Z"/></svg>Night shift</span>
+                <span class="shift-legend shift-mixed"><svg class="shift-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18m-5-9h3m4 4h3"/></svg>Mixed shift</span>
                 <span><i class="dot paid-off"></i>Paid off</span>
                 <span><i class="dot off"></i>Not worked</span>
                 <span><i class="dot sunday"></i>Sunday marker</span>
                 <span><i class="dot holiday"></i>Holiday</span>
             </div>
+            <p class="helper shift-legend-note">Shift markers show clock times, not pay rules.</p>
             <div class="calendar-weekdays" aria-hidden="true">
                 <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
             </div>
@@ -486,7 +490,7 @@
                     <ol class="help-steps">
                         <li><strong>Set your pay.</strong><span>Open Settings, add your hourly rate, Normal Paid Hours, pay-cycle start day, and Week Template.</span></li>
                         <li><strong>Add or check a day.</strong><span>Tap its calendar date. For a normal shift, use Save Normal Day. For different hours, enter the real start, finish, and break.</span></li>
-                        <li><strong>Read the result.</strong><span>The selected-day card shows the hours, pay, and rule. Cycle is the full estimate; Basic Salary excludes premium pay.</span></li>
+                        <li><strong>Read the result.</strong><span>The selected-day card shows the hours, pay, and rule. Cycle is the full estimate; Basic Salary excludes premium pay. Sun or moon marks the larger portion of the recorded shift (day 06:00–18:00, night 18:00–06:00). Mixed marks equal portions or different shift types on one date. Break timing is not inferred; markers never change pay.</span></li>
                     </ol>
                 </section>
 
@@ -547,7 +551,7 @@
     <script src="holiday-pay.js?v=13" defer></script>
     <script src="day-choices.js?v=20" defer></script>
     <script src="calendar-date.js?v=21" defer></script>
-    <script src="core.js?v=26" defer></script>
+    <script src="core.js?v=27" defer></script>
     <script src="direct-date-edit.js?v=25" defer></script>
     <script src="app.js?v=21" defer></script>
 </body>

@@ -921,21 +921,60 @@
         return rows.filter(row => ymd(row.dateISO) === dateStr);
     }
 
+    // Visual classification only, using recorded clock intervals (not break timing or pay rules).
+    const SHIFT_LABELS = { day: "Day shift", night: "Night shift", mixed: "Mixed shift" };
+    const SHIFT_PATHS = {
+        day: "M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z",
+        night: "M20.8 14.1A9 9 0 0 1 9.9 3.2 9 9 0 1 0 20.8 14.1Z",
+        mixed: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18m-5-9h3m4 4h3"
+    };
+
+    function shiftKind(row, calc = calcRow(row)) {
+        if (calc.hours <= 0) return "";
+        const start = parseTime(row.start);
+        const end = parseTime(row.end);
+        if (start === null || end === null) return "";
+        const finish = end <= start ? end + 1440 : end;
+        let dayMinutes = 0;
+        for (const offset of [0, 1440]) {
+            dayMinutes += Math.max(0, Math.min(finish, offset + 1080) - Math.max(start, offset + 360));
+        }
+        const nightMinutes = finish - start - dayMinutes;
+        return dayMinutes === nightMinutes ? "mixed" : dayMinutes > nightMinutes ? "day" : "night";
+    }
+
+    function shiftIcon(kind) {
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("class", "shift-icon");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        svg.setAttribute("focusable", "false");
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("d", SHIFT_PATHS[kind]);
+        svg.appendChild(path);
+        return svg;
+    }
+
     function summarizeDate(dateStr, rows) {
         const dayRows = entriesForDate(dateStr, rows);
         let hours = 0;
         let amount = 0;
         let holidayWorked = false;
         let holidayNotWorkedPaid = false;
+        const shiftKinds = new Set();
         for (const row of dayRows) {
             const calc = calcRow(row);
             hours += calc.hours;
             amount += calc.amount;
             holidayWorked ||= calc.specialType === "holiday" && calc.holidayWorked;
             holidayNotWorkedPaid ||= calc.holidayNotWorkedPaid;
+            const kind = shiftKind(row, calc);
+            if (kind) shiftKinds.add(kind);
         }
         return {
             rows: dayRows,
+            shiftKind: shiftKinds.size > 1 ? "mixed" : [...shiftKinds][0] || "",
             hours,
             amount,
             worked: hours > 0,
@@ -1574,7 +1613,10 @@
             btn.type = "button";
             btn.dataset.date = dateStr;
             const dayLabel = formatDate(dateStr, { weekday: "long", month: "long", day: "numeric" });
-            btn.setAttribute("aria-label", summary.specialHolidayNotice ? `Open ${dayLabel}. ${summary.specialHolidayNotice}.` : `Open ${dayLabel}`);
+            const descriptions = [`Open ${dayLabel}`];
+            if (summary.shiftKind) descriptions.push(SHIFT_LABELS[summary.shiftKind]);
+            if (summary.specialHolidayNotice) descriptions.push(summary.specialHolidayNotice);
+            btn.setAttribute("aria-label", descriptions.join(". "));
             if (summary.worked) btn.classList.add("is-worked");
             else if (summary.paidOff) btn.classList.add("is-paid-off");
             else btn.classList.add("is-off");
@@ -1584,6 +1626,12 @@
             if (dateStr === selected) btn.classList.add("is-selected");
 
             btn.appendChild(make("span", "day-num", String(date.getDate())));
+            if (summary.shiftKind) {
+                btn.classList.add(`shift-${summary.shiftKind}`);
+                const marker = make("span", "shift-mark");
+                marker.appendChild(shiftIcon(summary.shiftKind));
+                btn.appendChild(marker);
+            }
             let bottomText = "";
             if (summary.amount > 0) bottomText = cellMoney(summary.amount);
             else if (summary.holiday || summary.specialHolidayNotice) bottomText = "Holiday";
@@ -1604,6 +1652,8 @@
     function appendEntryDetails(parent, row, label) {
         const calc = calcRow(row);
         if (label) parent.appendChild(make("h3", "", label));
+        const kind = shiftKind(row, calc);
+        if (kind) appendDetailRow(parent, "Shift", SHIFT_LABELS[kind]);
         const review = shiftReviewMessage(row);
         if (review) appendDetailRow(parent, "Review this shift", review);
         const savedPeriod = differingSavedPeriod(row);
@@ -1869,6 +1919,13 @@
             node.querySelector(".hours").textContent = `${calc.hours.toFixed(2)}h`;
         }
 
+        const kind = shiftKind(row, calc);
+        if (kind) {
+            const chip = make("span", `chip shift-chip shift-${kind}`);
+            chip.appendChild(shiftIcon(kind));
+            chip.appendChild(document.createTextNode(SHIFT_LABELS[kind]));
+            node.querySelector(".entry-mid").prepend(chip);
+        }
         const payDetail = node.querySelector(".paydetail");
         payDetail.textContent = buildPayDetailText(calc);
         payDetail.classList.remove("hide");
