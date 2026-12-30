@@ -63,6 +63,7 @@
                 <h2 id="cycleTitle">Loading cycle</h2>
                 <p id="cycleSubtitle">Tap a date to add or edit a work day.</p>
                 <p id="cycleReviewNotice" class="helper" role="status" hidden></p>
+                <p id="cycleArchiveNotice" class="helper" role="status" hidden></p>
             </div>
             <div class="metric-grid" aria-label="Cycle summary">
                 <div class="metric">
@@ -502,7 +503,7 @@
 
                 <section class="help-topic">
                     <h3>Keep your data safe</h3>
-                    <p>Settings → Data & Device lets you download a restorable backup and install WorkPay. The app works offline after its first successful load. CSV is for Excel or Sheets; it is not a backup.</p>
+                    <p>Settings → Data & Device lets you download a restorable backup and install WorkPay. The app works offline after its first successful load. CSV is for Excel or Sheets; it is not a backup. Cycle uses your current cycle setting; Archived Cycle shows the saved period for past records.</p>
                 </section>
 
                 <p class="note">Your data stays in this browser. Automatically detected holidays cover the statutory calendar and Sunday-to-Monday observance; manually declared one-off holidays can still be marked. Contracts, bargaining councils and sector rules may provide better terms.</p>
@@ -533,6 +534,7 @@
                 <span class="chip holiday hide">Holiday</span>
             </div>
             <p class="helper entry-review" hidden></p>
+            <p class="helper entry-archive" hidden></p>
             <div class="entry-actions">
                 <button class="btn-ghost edit" type="button">Edit</button>
                 <button class="btn-danger remove" type="button">Remove</button>
@@ -545,7 +547,7 @@
     <script src="holiday-pay.js?v=13" defer></script>
     <script src="day-choices.js?v=20" defer></script>
     <script src="calendar-date.js?v=21" defer></script>
-    <script src="core.js?v=25" defer></script>
+    <script src="core.js?v=26" defer></script>
     <script src="direct-date-edit.js?v=25" defer></script>
     <script src="app.js?v=21" defer></script>
 </body>

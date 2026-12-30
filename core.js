@@ -26,6 +26,7 @@
         cycleWindow: document.getElementById("cycleWindow"),
         cycleTitle: document.getElementById("cycleTitle"),
         cycleReviewNotice: document.getElementById("cycleReviewNotice"),
+        cycleArchiveNotice: document.getElementById("cycleArchiveNotice"),
         cycleSubtitle: document.getElementById("cycleSubtitle"),
         cycleWorkDays: document.getElementById("cycleWorkDays"),
         cycleHours: document.getElementById("cycleHours"),
@@ -886,6 +887,32 @@
         ];
     }
 
+    // Calendar ranges follow the current cycle setting; archive boundaries
+    // belong to the saved pay period and can differ after settings change.
+    function archiveRange(cycle) {
+        return { start: toDate(cycle.startISO), end: toDate(cycle.endISO) };
+    }
+
+    function archivedCyclesByRow() {
+        const index = new Map();
+        for (const cycle of history) {
+            const range = archiveRange(cycle);
+            for (const row of cycle.entries) index.set(row, range);
+        }
+        return index;
+    }
+
+    function differingArchivedRange(row, archivedRange) {
+        if (!archivedRange?.start || !archivedRange?.end) return false;
+        return cycleKey(archivedRange) !== cycleKey(getCycleRange(row.dateISO, settings.cycleStartDay));
+    }
+
+    function differingSavedPeriod(row) {
+        const cycle = history.find(item => item.entries.includes(row));
+        const range = cycle && archiveRange(cycle);
+        return differingArchivedRange(row, range) ? formatRange(range.start, range.end) : "";
+    }
+
     function entriesForRange(rows, range) {
         return rows.filter(row => isInRange(row.dateISO, range));
     }
@@ -1579,6 +1606,8 @@
         if (label) parent.appendChild(make("h3", "", label));
         const review = shiftReviewMessage(row);
         if (review) appendDetailRow(parent, "Review this shift", review);
+        const savedPeriod = differingSavedPeriod(row);
+        if (savedPeriod) appendDetailRow(parent, "Archived period", savedPeriod);
         if (calc.paidOff) {
             appendDetailRow(parent, "Type", "Paid off day");
             appendDetailRow(parent, "Worked hours", "0.00h");
@@ -1741,6 +1770,20 @@
         el.cycleReviewNotice.textContent = reviewCount
             ? `Review ${reviewCount} saved shift${reviewCount === 1 ? "" : "s"} ${reasons} before using this pay estimate.`
             : "";
+        const archives = archivedCyclesByRow();
+        const mismatchedRows = viewedCycleRows.filter(row => differingArchivedRange(row, archives.get(row)));
+        const overlappingArchive = history.some(cycle => {
+            const range = archiveRange(cycle);
+            return range.start && range.end && range.start <= viewedCycleRange.end && range.end >= viewedCycleRange.start
+                && cycle.entries.some(row => differingArchivedRange(row, range));
+        });
+        const hasPeriodDifference = mismatchedRows.length > 0 || overlappingArchive;
+        el.cycleArchiveNotice.hidden = !hasPeriodDifference;
+        el.cycleArchiveNotice.textContent = hasPeriodDifference
+            ? "Calendar totals use your current cycle dates, not the original archived periods."
+                + (mismatchedRows.length ? ` This view includes ${mismatchedRows.length} archived entr${mismatchedRows.length === 1 ? "y" : "ies"} (${money(summarizeRows(mismatchedRows).amount)}) from other saved periods.` : "")
+                + " See Archived Cycle in the CSV for payslip comparisons."
+            : "";
         el.cycleWorkDays.textContent = `${cycleStats.workedDays} day${cycleStats.workedDays === 1 ? "" : "s"}`;
         el.cycleHours.textContent = `${cycleStats.hours.toFixed(2)}h`;
         el.cycleAverage.textContent = money(cycleStats.average);
@@ -1838,6 +1881,11 @@
         notice.hidden = !review;
         if (review) notice.textContent = `${review}. Review this shift before relying on its pay estimate.`;
 
+        const savedPeriod = differingSavedPeriod(row);
+        const archiveNotice = node.querySelector(".entry-archive");
+        archiveNotice.hidden = !savedPeriod;
+        if (savedPeriod) archiveNotice.textContent = `Archived period: ${savedPeriod}`;
+
         const actions = node.querySelector(".entry-actions");
         if (editable) {
             node.querySelector(".edit").addEventListener("click", () => openEdit(row.id));
@@ -1892,13 +1940,16 @@
             "PaidBaseHours",
             "SpecialType",
             "DayPay",
-            "Review"
+            "Review",
+            "Archived Cycle"
         ];
+        const archives = archivedCyclesByRow();
         const rows = allEntries().sort(compareEntriesDesc).map(row => {
             const d = toDate(row.dateISO);
             const range = getCycleRange(row.dateISO, settings.cycleStartDay);
             const calc = calcRow(row);
             const autoOt = calc.specialType || calc.paidOff ? "N/A" : (usesOvertime(row) ? "Yes" : "No");
+            const archived = archives.get(row);
             return [
                 formatRange(range.start, range.end),
                 ymd(row.dateISO),
@@ -1918,7 +1969,8 @@
                 calc.paidHours.toFixed(2),
                 calc.specialType || "normal",
                 calc.amount.toFixed(2),
-                shiftReviewMessage(row)
+                shiftReviewMessage(row),
+                archived ? formatRange(archived.start, archived.end) : ""
             ].map(csvCell).join(",");
         });
         const csv = [headers.map(csvCell).join(","), ...rows].join("\n");

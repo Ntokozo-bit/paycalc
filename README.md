@@ -29,7 +29,7 @@ Then open `http://localhost:8000`.
 
 WorkPay has no account, server-side database or third-party analytics. Pay and time data remains in browser storage. A restrictive Content Security Policy permits only same-origin app resources.
 
-Users should download a JSON backup before clearing browser storage or moving to another device. CSV exports are reports and cannot be restored.
+Users should download a JSON backup before clearing browser storage or moving to another device. CSV exports are reports and cannot be restored. The Cycle column groups dates using the current cycle setting; Archived Cycle records the original saved period for archived rows (blank for active rows). When these differ, compare the archived period with your old payslip.
 
 ## South African rules
 

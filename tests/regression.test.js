@@ -427,9 +427,9 @@ async function run() {
         w.document.getElementById("fabExport").click();
         assert.equal(filename, "workpay-timesheet.csv");
         const csv = exported.split("\n").map(line => line.slice(1, -1).split('","'));
-        assert.deepEqual(csv[0].slice(-3), ["SpecialType", "DayPay", "Review"]);
+        assert.deepEqual(csv[0].slice(-4), ["SpecialType", "DayPay", "Review", "Archived Cycle"]);
         assert.equal(csv.length, 9);
-        assert.ok(csv.every(line => line.length === 19));
+        assert.ok(csv.every(line => line.length === 20));
         const byDate = Object.fromEntries(csv.slice(1).map(line => [line[1], line[18]]));
         assert.match(byDate["2026-12-19"], /Overnight shift/);
         assert.match(byDate["2026-12-24"], /Overnight shift/);
@@ -439,6 +439,50 @@ async function run() {
         assert.deepEqual(snapshot(w), before);
         assert.equal(money(w), amount);
         w.close();
+    });
+    verify("reporting separates archived periods from current calendar grouping without changing totals", () => {
+        for (const [oldStart, newStart, date, viewedMonth, expectedCycle] of [
+            [21, 24, "2026-12-19", "2026-12", 800], [24, 21, "2026-12-22", "2027-01", 2000]
+        ]) {
+            const fixture = date => ({ id: date, dateISO: date, start: "08:00", end: "16:00", breakMin: 0, applyOvertime: false });
+            const dom = boot({ [SETTINGS]: { ...settings, hourly: 100, otThreshold: 8, cycleStartDay: oldStart },
+                [ENTRIES]: [fixture(date), fixture("2026-12-28")] }, undefined, [2026, 11, 30, 12]), w = dom.window;
+            const before = snapshot(w)[HISTORY][0], notice = w.document.getElementById("cycleArchiveNotice");
+            assert.equal(notice.hidden, true);
+            function csv() {
+                let exported;
+                w.Blob = class { constructor(parts) { exported = parts.join(""); } };
+                w.URL.createObjectURL = () => "blob:synthetic";
+                w.URL.revokeObjectURL = () => {};
+                w.HTMLAnchorElement.prototype.click = function() {};
+                w.document.getElementById("fabExport").click();
+                return exported.split("\n").map(line => line.slice(1, -1).split('","'));
+            }
+            const originalCsv = csv();
+            const originalRow = originalCsv.find(row => row[1] === date);
+            assert.equal(originalRow[0], originalRow[19]);
+            w.document.getElementById("openSettingsBtn").click(); field(w, "s_cycleStart", String(newStart));
+            field(w, "s_hourly", "150"); submit(w, "settingsForm"); field(w, "monthPicker", viewedMonth);
+            assert.equal(money(w), 2000); assert.equal(money(w, "cycleTotal"), expectedCycle);
+            const saved = snapshot(w);
+            assert.deepEqual(saved[HISTORY][0], before);
+            assert.equal(notice.hidden, false);
+            assert.match(notice.textContent, /1 archived entry/);
+            assert.match(notice.textContent, /800/);
+            assert.equal(w.document.querySelectorAll("#entryList .entry-archive:not([hidden])").length, 1);
+            const rows = csv(), archived = rows.find(row => row[1] === date), active = rows.find(row => row[1] === "2026-12-28");
+            assert.equal(rows.length, 3);
+            assert.equal(rows[0][19], "Archived Cycle");
+            assert.equal(archived[0], text(w, "cycleTitle")); assert.notEqual(archived[0], archived[19]);
+            assert.equal(archived[19], originalRow[19]); assert.equal(archived[17], "800.00");
+            assert.equal(active[19], ""); assert.equal(active[17], "1200.00");
+            assert.deepEqual(snapshot(w), saved);
+            w.document.getElementById("openSettingsBtn").click(); field(w, "s_cycleStart", String(oldStart)); submit(w, "settingsForm");
+            field(w, "monthPicker", "2026-12"); assert.equal(notice.hidden, true);
+            assert.equal(w.document.querySelectorAll("#entryList .entry-archive:not([hidden])").length, 0);
+            assert.equal(csv().find(row => row[1] === date)[0], originalRow[19]);
+            assert.equal(money(w), 2000); w.close();
+        }
     });
     verify("Auto-Fill respects a past cutoff and recovers after a template correction", () => {
         const template = Array.from({ length: 7 }, (_, i) =>
