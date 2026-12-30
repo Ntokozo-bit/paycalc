@@ -440,6 +440,55 @@ async function run() {
         assert.equal(money(w), amount);
         w.close();
     });
+    verify("day and night markers classify clock intervals only, without changing stored records or pay", () => {
+        const r = (date, start, end, more = {}) => ({ id: date, dateISO: date, start, end, breakMin: 0, applyOvertime: false, ...more });
+        const sample = [
+            [r("2026-12-21", "06:00", "18:00"), "day"],
+            [r("2026-12-22", "18:00", "06:00"), "night"],
+            [r("2026-12-23", "07:00", "19:00"), "day"],
+            [r("2026-12-24", "22:00", "06:00"), "night"],
+            [r("2026-12-25", "18:00", "06:00", { isHoliday: true, holidayWorked: true }), "night"],
+            [r("2026-12-26", "", "", { isHoliday: true, holidayWorked: false }), ""],
+            [r("2026-12-27", "06:00", "18:00"), "day"],
+            [r("2026-12-28", "12:00", "00:00"), "mixed"],
+            [r("2026-12-29", "07:00", ""), ""],
+            [r("2026-12-30", "18:00", "06:00", { paidOff: true }), ""],
+            [r("2026-12-31", "18:00", "06:00", { notWorking: true }), ""],
+            [r("2027-01-02", "00:00", "06:00"), "night"],
+            [r("2027-01-03", "18:00", "23:00"), "night"],
+            [r("2027-01-04", "17:00", "05:00"), "night"],
+            [r("2027-01-05", "08:00", "08:00"), "mixed"],
+            [r("2027-01-06", "18:00", "19:00", { breakMin: 60 }), ""]
+        ];
+        const rows = sample.map(([row]) => row);
+        const old = r("2026-12-15", "18:00", "06:00");
+        const archive = { key: "2026-11-21_2026-12-20", startISO: "2026-11-21", endISO: "2026-12-20", entries: [old] };
+        const dom = boot({ [SETTINGS]: { ...settings, hourly: 100, otThreshold: 8, cycleStartDay: 21 },
+            [ENTRIES]: rows, [HISTORY]: [archive] }, undefined, [2027, 0, 6, 12]), w = dom.window;
+        const before = snapshot(w), amount = money(w);
+        for (const [row, kind] of sample) {
+            const button = w.document.querySelector('#cycleCalendar [data-date="' + row.dateISO + '"]');
+            assert.equal(button.querySelectorAll(".shift-mark").length, kind ? 1 : 0, row.dateISO);
+            if (kind) {
+                assert.ok(button.classList.contains("shift-" + kind), row.dateISO);
+                assert.match(button.getAttribute("aria-label"), new RegExp(kind + " shift", "i"));
+            }
+        }
+        assert.ok(w.document.querySelector('#cycleCalendar [data-date="2026-12-25"]').classList.contains("is-holiday"));
+        assert.ok(w.document.querySelector('#cycleCalendar [data-date="2026-12-27"]').classList.contains("is-sunday"));
+        assert.deepEqual(snapshot(w), before); assert.equal(money(w), amount);
+        field(w, "monthPicker", "2026-12");
+        assert.ok(w.document.querySelector('#cycleCalendar [data-date="2026-12-15"]').classList.contains("shift-night"));
+        field(w, "monthPicker", "2027-01");
+        edit(w, "2026-12-21"); field(w, "ed_start", "18:00"); field(w, "ed_end", "06:00"); submit(w, "editForm");
+        assert.ok(w.document.querySelector('#cycleCalendar [data-date="2026-12-21"]').classList.contains("shift-night"));
+        assert.equal(money(w), amount);
+        const saved = snapshot(w); w.close();
+        const reload = boot(saved, undefined, [2027, 0, 6, 12]);
+        assert.ok(reload.window.document.querySelector('#cycleCalendar [data-date="2026-12-21"]').classList.contains("shift-night"));
+        assert.deepEqual(snapshot(reload.window), saved); assert.equal(money(reload.window), amount);
+        reload.window.close();
+    });
     verify("reporting separates archived periods from current calendar grouping without changing totals", () => {
         for (const [oldStart, newStart, date, viewedMonth, expectedCycle] of [
             [21, 24, "2026-12-19", "2026-12", 800], [24, 21, "2026-12-22", "2027-01", 2000]
