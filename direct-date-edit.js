@@ -68,6 +68,7 @@
     }
 
     function writeHistoricalMove(active, history) {
+        if (!window.WorkPayStorageGuard.check()) return false;
         const previousEntries = localStorage.getItem(STORE.ENTRIES);
         const previousHistory = localStorage.getItem(STORE.HISTORY);
         try {
@@ -115,6 +116,7 @@
     }
 
     function writeNormalDayCancellation(active, history, state) {
+        if (!window.WorkPayStorageGuard.check()) return false;
         const previousEntries = localStorage.getItem(STORE.ENTRIES);
         const previousHistory = localStorage.getItem(STORE.HISTORY);
         const previousNormalDays = localStorage.getItem(NORMAL_DAY_STATE_KEY);
@@ -384,6 +386,7 @@
     }
 
     function saveNormalDayFromEditor() {
+        if (!window.WorkPayStorageGuard.check()) return;
         if (fields.normalDay.dataset.saving === "true") return;
         const dateStr = fields.date.value;
         if (fields.normalDay.getAttribute("aria-pressed") === "true") {
@@ -441,6 +444,11 @@
 
         normalDaySaveTimer = window.setTimeout(() => {
             normalDaySaveTimer = null;
+            if (!window.WorkPayStorageGuard.check()) {
+                fields.normalDay.dataset.saving = "false";
+                renderNormalDayButton(false, dateStr);
+                return;
+            }
             state[dateStr] = marker;
             if (!writeNormalDayState(state)) {
                 fields.normalDay.dataset.saving = "false";
@@ -547,6 +555,7 @@
     }
 
     function openEditorForDate(dateStr) {
+        if (!window.WorkPayStorageGuard.check()) return;
         resetNormalDayButton();
         const date = parseInputDate(dateStr);
         if (!date) return;
@@ -720,7 +729,15 @@
             fields.end.focus();
         }
     }, true);
-    editForm.addEventListener("submit", clearChangedNormalDayMarker, true);
+    editForm.addEventListener("submit", event => {
+        if (!window.WorkPayStorageGuard.check()) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (pendingNormalDaySave) pendingNormalDaySave.failed = true;
+            return;
+        }
+        clearChangedNormalDayMarker();
+    }, true);
     editForm.addEventListener("submit", saveHistoricalEdit, true);
     fields.normalDay.addEventListener("click", saveNormalDayFromEditor);
     fields.date.addEventListener("change", () => {

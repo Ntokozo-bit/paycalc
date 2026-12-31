@@ -639,6 +639,98 @@ async function run() {
         edit(w, "2026-10-05"); field(w, "ed_dayChoice", "times"); field(w, "ed_end", "18:00"); submit(w, "editForm");
         assert.equal(money(w), 900); assert.equal(text(w, "allTimeOvertimeHours"), "0.00h"); w.close();
     });
+    verify("stale Fast Entry refuses newer active or archive data and preserves the form", () => {
+        for (const key of [ENTRIES, HISTORY]) {
+            const dom = boot({ [SETTINGS]: settings }); const w = dom.window;
+            const external = { ...day, id: "other-window", dateISO: key === HISTORY ? "2026-09-01" : "2026-10-06" };
+            const value = key === ENTRIES ? [external] : [{ key: "old", startISO: "2026-08-21", endISO: "2026-09-20", entries: [external] }];
+            field(w, "qa_start", "08:00"); field(w, "qa_end", "16:00"); field(w, "qa_break", "0");
+            w.localStorage.setItem(key, JSON.stringify(value));
+            const before = snapshot(w);
+            submit(w, "quickAddForm");
+            assert.deepEqual(snapshot(w), before);
+            assert.equal(w.document.getElementById("qa_start").value, "08:00");
+            assert.equal(w.document.getElementById("qa_end").value, "16:00");
+            assert.match(w.alerts.at(-1), /another window/);
+            assert.equal(w.document.getElementById("storageChangedNotice").hidden, false);
+            w.document.getElementById("fabExport").click();
+            assert.match(w.alerts.at(-1), /another window/);
+            w.close();
+        }
+    });
+    verify("stale edit and settings forms cannot modify newer records or settings", () => {
+        for (const isHistory of [false, true]) {
+            const old = { ...day, dateISO: isHistory ? "2026-09-01" : "2026-10-05" };
+            const key = isHistory ? HISTORY : ENTRIES;
+            const cycle = row => ({ key: "old", startISO: "2026-08-21", endISO: "2026-09-20", entries: [row] });
+            const dom = boot({ [SETTINGS]: settings, [key]: isHistory ? [cycle(old)] : [old] }); const w = dom.window;
+            edit(w, old.dateISO); field(w, "ed_end", "16:00");
+            const newer = { ...rowById(w, old.id), end: "17:00" };
+            w.localStorage.setItem(key, JSON.stringify(isHistory ? [cycle(newer)] : [newer]));
+            const before = snapshot(w);
+            submit(w, "editForm"); assert.deepEqual(snapshot(w), before);
+            assert.equal(w.document.getElementById("editSheet").getAttribute("aria-hidden"), "false");
+            assert.equal(w.document.getElementById("ed_end").value, "16:00");
+            assert.match(w.alerts.at(-1), /another window/);
+            w.document.getElementById("ed_normalDay").click(); assert.deepEqual(snapshot(w), before);
+            w.close();
+        }
+        const dom = boot({ [SETTINGS]: settings }); const w = dom.window;
+        w.document.getElementById("openSettingsBtn").click(); field(w, "s_hourly", "150");
+        w.localStorage.setItem(SETTINGS, JSON.stringify({ ...snapshot(w)[SETTINGS], hourly: 200 }));
+        const before = snapshot(w);
+        submit(w, "settingsForm"); assert.deepEqual(snapshot(w), before);
+        assert.equal(w.document.getElementById("settingsSheet").getAttribute("aria-hidden"), "false");
+        assert.equal(w.document.getElementById("s_hourly").value, "150");
+        w.document.getElementById("autoFillCycleBtn").click(); assert.deepEqual(snapshot(w), before);
+        assert.match(w.alerts.at(-1), /another window/);
+        w.close();
+    });
+    verify("a newer save during confirmation blocks deletion, Auto-Fill and implicit archiving", () => {
+        const fixture = { ...day, dateISO: "2026-12-19" };
+        const today = [2026, 11, 20, 12];
+        for (const operation of ["remove", "auto-fill", "archive"]) {
+            const dom = boot({ [SETTINGS]: { ...settings, weekTemplate: Array.from({ length: 7 }, () => ({ start: "08:00", end: "16:00" })) }, [ENTRIES]: [fixture] }, undefined, today);
+            const w = dom.window;
+            let serverSnapshot;
+            const change = () => {
+                w.localStorage.setItem(ENTRIES, JSON.stringify([...storedRows(w), { ...fixture, id: "newer", dateISO: "2026-12-20" }]));
+                serverSnapshot = snapshot(w);
+                return true;
+            };
+            w.confirm = change;
+            if (operation === "remove") {
+                w.document.querySelector("#entryList .remove").click();
+            } else if (operation === "auto-fill") {
+                w.document.getElementById("openSettingsBtn").click();
+                w.document.getElementById("autoFillCycleBtn").click();
+            } else {
+                change();
+                const PriorDate = w.Date;
+                w.Date = class extends PriorDate {
+                    constructor(...args) { super(...(args.length ? args : [2026, 11, 21, 12])); }
+                    static now() { return new PriorDate(2026, 11, 21, 12).getTime(); }
+                };
+                w.document.getElementById("calendarTodayBtn").click();
+            }
+            assert.ok(serverSnapshot, operation);
+            assert.deepEqual(snapshot(w), serverSnapshot, operation);
+            assert.equal(w.document.getElementById("storageChangedNotice").hidden, false);
+            w.close();
+        }
+    });
+    // The shortcut deliberately waits before submitting. Recheck after that delay.
+    {
+        const dom = boot({ [SETTINGS]: settings }); const w = dom.window;
+        edit(w, "2026-10-05"); w.document.getElementById("ed_normalDay").click();
+        w.localStorage.setItem(ENTRIES, JSON.stringify([{ ...day, id: "another-tab", dateISO: "2026-10-06" }]));
+        const before = snapshot(w);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        assert.deepEqual(snapshot(w), before);
+        assert.equal(w.document.getElementById("editSheet").getAttribute("aria-hidden"), "false");
+        assert.match(w.alerts.at(-1), /another window/);
+        w.close(); console.log("PASS delayed Normal Day does not replace newer window data");
+    }
     const dom = boot({ [SETTINGS]: settings }); const w = dom.window;
     edit(w, "2026-10-05"); w.document.getElementById("ed_normalDay").click();
     await new Promise(resolve => setTimeout(resolve, 500));

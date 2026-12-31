@@ -159,6 +159,40 @@
         ]
     };
 
+    // Compare the raw records this document loaded, not just storage events:
+    // another tab may have written while this tab was suspended.
+    const guardedKeys = Object.values(STORE);
+    const staleMessage = "WorkPay data changed in another window. To protect the newer records, this action was stopped. Note any unsaved details, refresh this window, and review the latest data before trying again.";
+    const storageNotice = document.getElementById("storageChangedNotice");
+    function readStorageSnapshot() {
+        try {
+            return Object.fromEntries(guardedKeys.map(key => [key, localStorage.getItem(key)]));
+        } catch { return null; }
+    }
+
+    let expectedStorage = readStorageSnapshot();
+
+    function checkStorage(quiet = false) {
+        const current = readStorageSnapshot();
+        const matches = current && expectedStorage && guardedKeys.every(key => current[key] === expectedStorage[key]);
+        storageNotice.hidden = !!matches;
+        if (!matches && !quiet) {
+            window.alert(current && expectedStorage ? staleMessage : "WorkPay could not check saved data. Your change was not saved. Check browser storage and try again.");
+        }
+        return !!matches;
+    }
+
+    // Other scripts share this check before replacing records or settings.
+    // This protects against stale sequential saves, not simultaneous writes.
+    window.WorkPayStorageGuard = Object.freeze({ check: checkStorage });
+    window.addEventListener("storage", event => {
+        if (event.key === null || guardedKeys.includes(event.key)) checkStorage(true);
+    });
+    window.addEventListener("focus", () => checkStorage(true));
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") checkStorage(true);
+    });
+
     let settings = normalizeSettings(loadSettings());
 
     let selectedDate = null;
@@ -378,8 +412,11 @@
     }
 
     function persistJson(key, value) {
+        if (!checkStorage()) return false;
         try {
-            localStorage.setItem(key, JSON.stringify(value));
+            const serialized = JSON.stringify(value);
+            localStorage.setItem(key, serialized);
+            expectedStorage[key] = serialized;
             storageFailureShown = false;
             return true;
         } catch {
@@ -411,13 +448,18 @@
         }
     }
 
-    function persistEntryState(nextEntries, nextHistory = history) {
+    function persistEntryState(nextEntries, nextHistory = history, quiet = false) {
+        if (!checkStorage(quiet)) return false;
         const previous = new Map();
         try {
             for (const key of [STORE.ENTRIES, STORE.HISTORY]) previous.set(key, localStorage.getItem(key));
             // Keep both halves of a cycle move together; never remove active rows first.
-            localStorage.setItem(STORE.HISTORY, JSON.stringify(nextHistory));
-            localStorage.setItem(STORE.ENTRIES, JSON.stringify(nextEntries));
+            const historyValue = JSON.stringify(nextHistory);
+            const entriesValue = JSON.stringify(nextEntries);
+            localStorage.setItem(STORE.HISTORY, historyValue);
+            localStorage.setItem(STORE.ENTRIES, entriesValue);
+            expectedStorage[STORE.HISTORY] = historyValue;
+            expectedStorage[STORE.ENTRIES] = entriesValue;
         } catch {
             for (const [key, value] of previous) {
                 try {
@@ -1128,7 +1170,7 @@
         }
 
         nextHistory.sort(compareCyclesDesc);
-        return persistEntryState(active, nextHistory);
+        return persistEntryState(active, nextHistory, true);
     }
 
     function openSheet(sheet) {
@@ -1235,6 +1277,7 @@
     }
 
     function removeRow(id) {
+        if (!checkStorage()) return;
         const row = entries.find(item => item.id === id);
         if (!row) return;
         const ok = window.confirm("Remove this saved work day?");
@@ -1296,6 +1339,7 @@
     }
 
     function autoFillCycle() {
+        if (!checkStorage()) return;
         const { days, message } = updateAutoFillPreview();
         if (!days.length) return;
 
@@ -1329,6 +1373,7 @@
     }
 
     function openEdit(id) {
+        if (!checkStorage()) return;
         const row = entries.find(item => item.id === id);
         if (!row) return;
         selectedDate = ymd(row.dateISO);
@@ -1978,6 +2023,7 @@
     }
 
     function exportCsv() {
+        if (!checkStorage()) return;
         const headers = [
             "Cycle",
             "Date",
@@ -2117,10 +2163,22 @@
     el.calendarTodayBtn.addEventListener("click", showCurrentMonth);
     el.monthPicker.addEventListener("change", () => jumpToMonth(el.monthPicker.value));
 
+    // Guard at capture time, before other scripts modify preferences or markers.
+    document.addEventListener("submit", event => {
+        if ([el.qa_form, el.editForm, el.settingsForm].includes(event.target) && !checkStorage()) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+
     document.addEventListener("workpay:data-changed", () => {
+        // Only dispatched after a successful same-document write (historical
+        // editor, explicit backup restore or break preference normalization).
+        expectedStorage = readStorageSnapshot();
         settings = normalizeSettings(loadSettings());
         entries = loadEntries();
         history = loadHistory();
+        checkStorage(true);
         render();
     });
 
